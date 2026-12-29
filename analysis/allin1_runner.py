@@ -347,6 +347,8 @@ def _device(requested: str) -> str:
     if requested == "cuda" and not torch.cuda.is_available():
         log.warning("allin1: cuda requested but torch sees no GPU — using cpu")
         return "cpu"
+    if requested == "mps":
+        return "cpu"    # natten has CPU and CUDA kernels only
     return requested
 
 
