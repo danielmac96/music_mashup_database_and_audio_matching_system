@@ -301,7 +301,7 @@ def do_stems(song_id: int, on_progress: ProgressCb = None) -> dict:
     instrumental (stems/separate.py). Stems tagged by anything other than
     ``separator_tag()`` were made by an older build and are re-separated."""
     from database import alignment
-    from stems.separate import separate, separator_tag
+    from stems.separate import demucs_device, demucs_threads, separate, separator_tag
 
     conn = get_conn()
     row = conn.execute(
@@ -333,12 +333,21 @@ def do_stems(song_id: int, on_progress: ProgressCb = None) -> dict:
             # Demucs' threads come out of the one core budget
             # (analysis/threads.py), so analyses beside it never oversubscribe.
             from analysis.threads import hold
-            from config import DEMUCS_THREADS
-            with hold(DEMUCS_THREADS, "demucs"):
-                stems = separate(
-                    song_id=row["id"], title=row["title"], audio_path=raw_path,
-                    artist=row["artist"] or "", on_progress=on_progress, force=force,
-                )
+            device = demucs_device()
+            # The Mac's GPU failing costs time, never the track: the CPU
+            # separates it, with the CPU's own share of the budget.
+            for dev in (device, "cpu") if device == "mps" else (device,):
+                with hold(demucs_threads(dev), "demucs"):
+                    stems = separate(
+                        song_id=row["id"], title=row["title"], audio_path=raw_path,
+                        artist=row["artist"] or "", on_progress=on_progress,
+                        force=force, device=dev,
+                    )
+                if stems:
+                    break
+                if dev == "mps":
+                    log.warning("Separation on the Mac's GPU failed for song %s; "
+                                "using the CPU", song_id)
             tinfo["failed"] = not stems
             if stems and stems.get("separator") is None:
                 tinfo["grp"] = "stems.reused"

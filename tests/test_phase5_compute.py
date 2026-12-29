@@ -297,6 +297,7 @@ def test_budget_report_and_startup_check(monkeypatch):
     assert set(rep["requests"]) >= {"demucs", "allin1", "analysis", "quick",
                                     "structure", "effnet", "scoring"}
     assert rep["warnings"] == [] or all(isinstance(w, str) for w in rep["warnings"])
+    monkeypatch.setenv("MASHUP_ALLIN1_DEVICE", "cpu")   # a Mac's GPU run takes two at most
     monkeypatch.setattr(config, "DEMUCS_THREADS", threads.cores() + 5)
     warn = threads.budget_report()["warnings"]
     assert any("demucs" in w for w in warn)

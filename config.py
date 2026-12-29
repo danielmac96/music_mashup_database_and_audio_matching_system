@@ -291,7 +291,12 @@ ENGINE = "allin1"
 ALLIN1_MODEL = "harmonix-fold0"
 # What allin1 1.1.0 publishes: the ensemble and its eight individual folds.
 ALLIN1_MODELS = ("harmonix-all",) + tuple(f"harmonix-fold{i}" for i in range(8))
-ALLIN1_DEVICES = ("cpu", "cuda")
+ALLIN1_DEVICES = ("cpu", "cuda", "mps")
+
+
+def apple_silicon() -> bool:
+    import platform
+    return sys.platform == "darwin" and platform.machine() == "arm64"
 
 
 def current_allin1_model() -> str:
@@ -322,9 +327,14 @@ def current_segmentation_engine() -> str:
 
 
 def current_allin1_device() -> str:
-    """cpu unless set. The Docker image ships CPU torch; cuda falls back to cpu
-    in analysis/allin1_runner when torch sees no GPU."""
-    return _live_choice("MASHUP_ALLIN1_DEVICE", "allin1_device", ALLIN1_DEVICES, "cpu")
+    """The torch device: mps (the Mac's GPU) on Apple Silicon, else cpu, unless
+    set. Each reader falls back to cpu when torch sees no such GPU
+    (stems.separate.demucs_device, allin1_runner._device); allin1 has no mps
+    kernels and always runs on the cpu there."""
+    mac = apple_silicon()
+    device = _live_choice("MASHUP_ALLIN1_DEVICE", "allin1_device", ALLIN1_DEVICES,
+                          "mps" if mac else "cpu")
+    return "cpu" if device == "mps" and not mac else device
 
 
 def current_keep_analysis_stems() -> bool:

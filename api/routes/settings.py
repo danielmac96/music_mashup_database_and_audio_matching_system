@@ -210,7 +210,7 @@ class SaveSettingsRequest(BaseModel):
     essentia_rhythm_method: Optional[str] = None
     analysis_cache: Optional[bool] = None
     # allin1 (readme §5.5). All live-read.
-    allin1_device: Optional[str] = None          # cpu | cuda
+    allin1_device: Optional[str] = None          # cpu | cuda | mps
     allin1_model: Optional[str] = None           # harmonix-all | harmonix-fold0..7
     keep_analysis_stems: Optional[bool] = None
     timing_tol_ms: Optional[float] = None

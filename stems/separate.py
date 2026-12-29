@@ -25,6 +25,8 @@ from config import (
     sanitize_filename_chars,
 )
 
+MPS_CPU_THREADS = 2
+
 STEM_KINDS = ("vocals", "instrumental", "drums", "bass", "other")
 
 
@@ -44,15 +46,17 @@ log = logging.getLogger(__name__)
 
 
 def demucs_device() -> str:
-    """cuda when the device setting asks for it AND torch sees a GPU, else cpu
-    — one setting (allin1_device) for both torch stages. Explicit, so a CUDA
-    build on a GPU-less host never tries the GPU."""
+    """cuda or mps when the device setting asks for it AND torch sees that GPU,
+    else cpu — one setting (allin1_device) for both torch stages. Explicit, so
+    a CUDA build on a GPU-less host never tries the GPU."""
     from config import current_allin1_device
-    if current_allin1_device() != "cuda":
+    device = current_allin1_device()
+    if device == "cpu":
         return "cpu"
     try:
         import torch
-        return "cuda" if torch.cuda.is_available() else "cpu"
+        seen = (torch.backends.mps if device == "mps" else torch.cuda).is_available()
+        return device if seen else "cpu"
     except Exception:  # noqa: BLE001
         return "cpu"
 
@@ -61,14 +65,22 @@ def demucs_device() -> str:
 ProgressCb = Optional[Callable[[Optional[int], str], None]]
 
 
-def thread_env() -> Dict[str, str]:
-    """Cap the separator subprocess's thread pools at config.DEMUCS_THREADS.
+def demucs_threads(device: str = "cpu") -> int:
+    """Threads a separation takes from the core budget. On the Mac's GPU the
+    CPU only decodes and runs the STFTs, so it takes at most
+    MPS_CPU_THREADS and leaves the other cores to the analyses beside it."""
+    from config import DEMUCS_THREADS
+    n = max(1, int(DEMUCS_THREADS))
+    return min(n, MPS_CPU_THREADS) if device == "mps" else n
+
+
+def thread_env(device: str = "cpu") -> Dict[str, str]:
+    """Cap the separator subprocess's thread pools at ``demucs_threads``.
 
     torch defaults to every core, which leaves nothing for the quick tier
     analysing the next downloads. The OpenMP/MKL variables are read at
     interpreter start, so they must be in the child's environment."""
-    from config import DEMUCS_THREADS
-    n = str(max(1, int(DEMUCS_THREADS)))
+    n = str(demucs_threads(device))
     return {"OMP_NUM_THREADS": n, "MKL_NUM_THREADS": n,
             "OPENBLAS_NUM_THREADS": n, "NUMEXPR_NUM_THREADS": n}
 
@@ -76,11 +88,13 @@ def thread_env() -> Dict[str, str]:
 def separate(song_id: int, title: str, audio_path: Path,
              artist: str = "",
              on_progress: ProgressCb = None,
-             force: bool = False) -> Optional[Dict]:
+             force: bool = False,
+             device: Optional[str] = None) -> Optional[Dict]:
     """Separate ``audio_path`` into the four htdemucs sources plus the summed
     instrumental. Returns ``{vocals, instrumental, drums, bass, other: Path,
     separator: tag}``; ``separator`` is None when every file was already on
-    disk and reused (the caller keeps the stored tag). None on failure."""
+    disk and reused (the caller keeps the stored tag). None on failure.
+    ``device`` defaults to ``demucs_device()``."""
     safe_title  = sanitize_filename_chars(title)[:40]
     safe_artist = sanitize_filename_chars(artist)[:30]
     safe_name   = f"{safe_title}_{safe_artist}"
@@ -102,7 +116,7 @@ def separate(song_id: int, title: str, audio_path: Path,
     tmp_dir = Path(tempfile.gettempdir()) / f"mashup_tmp_{song_id:04d}"
     tmp_dir.mkdir(parents=True, exist_ok=True)
     result = _run_demucs_four(audio_path, tmp_dir, {k: _p(k) for k in STEM_KINDS},
-                              on_progress)
+                              on_progress, device=device)
     if result is not None:
         result["separator"] = separator_tag()
     return result
@@ -112,21 +126,26 @@ def _run_demucs_four(audio_path: Path, tmp_dir: Path,
                      out_paths: Dict[str, Path],
                      on_progress: ProgressCb = None,
                      source_subtype: Optional[str] = "PCM_16",
-                     sum_subtype: Optional[str] = "PCM_24") -> Optional[Dict]:
+                     sum_subtype: Optional[str] = "PCM_24",
+                     device: Optional[str] = None) -> Optional[Dict]:
     """Full four-source Demucs: drums / bass / other / vocals.
 
     Also writes `instrumental` as the sum of drums+bass+other — the bed that
     playback, Studio and the exports read.
     """
     from api.workers._progress import parse_demucs, stream_subprocess
-    log.info(f"Running Demucs ({DEMUCS_MODEL}, 4 stems) on: {audio_path.name}")
+    device = device or demucs_device()
+    log.info(f"Running Demucs ({DEMUCS_MODEL}, 4 stems, {device}) on: {audio_path.name}")
 
     from config import current_float
     cmd = [
-        sys.executable, "-m", "demucs",
+        sys.executable,
+        # The Mac's GPU needs its long convolutions split (stems/demucs_mps.py).
+        *([str(Path(__file__).with_name("demucs_mps.py"))] if device == "mps"
+          else ["-m", "demucs"]),
         "-n", DEMUCS_MODEL,
         "--overlap", str(current_float("demucs_overlap")),
-        "-d", demucs_device(),
+        "-d", device,
         "--out", str(tmp_dir),
         str(audio_path),
     ]
@@ -144,7 +163,7 @@ def _run_demucs_four(audio_path: Path, tmp_dir: Path,
             on_progress(None, line.strip()[:120])
 
     try:
-        result = stream_subprocess(cmd, _on_line, timeout=3600, env=thread_env())
+        result = stream_subprocess(cmd, _on_line, timeout=3600, env=thread_env(device))
         if result.returncode != 0:
             log.error(f"Demucs failed: {result.stdout[-500:]}")
             return None

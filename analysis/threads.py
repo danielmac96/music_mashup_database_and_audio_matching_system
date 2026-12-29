@@ -13,7 +13,7 @@ Those caps alone still add up past the machine: Demucs at cores − 1 beside
 four analysis workers at one thread each is seven threads on four cores. So
 every CPU stage also takes its threads from ONE budget of exactly the
 machine's cores (``BUDGET``) for as long as it computes — Demucs its
-DEMUCS_THREADS, allin1 its ALLIN1_THREADS, an analysis / quick / structure
+DEMUCS_THREADS (two on the Mac's GPU), allin1 its ALLIN1_THREADS, an analysis / quick / structure
 run its worker cap, a scoring run one. A stage waits for its share rather
 than oversubscribing; the queue is first come, first served, so a separation
 waiting for three cores is not starved by a stream of one-core analyses, and
@@ -153,9 +153,10 @@ def hold(n, label: str):
 
 def requests() -> dict:
     """What each CPU stage asks the budget for, as configured."""
-    from config import ALLIN1_THREADS, DEMUCS_THREADS
+    from config import ALLIN1_THREADS, current_allin1_device
+    from stems.separate import demucs_threads
     cap = worker_thread_cap()
-    return {"demucs": int(DEMUCS_THREADS), "allin1": int(ALLIN1_THREADS),
+    return {"demucs": demucs_threads(current_allin1_device()), "allin1": int(ALLIN1_THREADS),
             "analysis": cap, "quick": cap, "structure": cap, "effnet": cap,
             "scoring": 1}
 

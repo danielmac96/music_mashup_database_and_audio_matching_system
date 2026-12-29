@@ -506,14 +506,14 @@ Resolution order: **environment variable > `settings.json` > default.**
 | Pipeline / download / stem / analysis / quick / enrich / allin1 workers | `MASHUP_PIPELINE_WORKERS`, `MASHUP_DOWNLOAD_WORKERS`, `MASHUP_STEM_WORKERS`, `MASHUP_ANALYSIS_WORKERS`, `MASHUP_QUICK_WORKERS`, `MASHUP_ENRICH_WORKERS`, `MASHUP_ALLIN1_WORKERS` | same names, lower case | `1` / `4` / pipeline / `2` / `2` / `5` / `1` |
 | Partners moved up on selecting a track | `MASHUP_PREFETCH_PARTNERS` | `prefetch_partners` | `5` |
 | Promising imports: likely Drop-in partners for the top / middle band | `MASHUP_STEM_PROMISE_MANY` / `MASHUP_STEM_PROMISE_SOME` | `stem_promise_many` / `stem_promise_some` | `8` / `3` (one is the low band; priorities 7 / 8 / 9, between a selection's 5 and an import's 10) |
-| Demucs threads | `MASHUP_DEMUCS_THREADS` | `demucs_threads` | cores − 1 (taken from the one core budget, §2; over the cores is clamped, with a warning) |
+| Demucs threads | `MASHUP_DEMUCS_THREADS` | `demucs_threads` | cores − 1, at most 2 on the Mac's GPU (taken from the one core budget, §2; over the cores is clamped, with a warning) |
 | EffNet (TensorFlow) threads | `TF_NUM_INTRAOP_THREADS` / `TF_NUM_INTEROP_THREADS` | — | one analysis worker's cap / `1` (set before the first model loads unless already in the environment) |
 | Hook clips pre-cut for the library's best N pairs | `MASHUP_HOOK_WARM_TOP_N` | `hook_warm_top_n` | `2000` (0 pre-cuts every track) |
 | Feature cache | `MASHUP_ANALYSIS_CACHE` | `analysis_cache` | on |
 | Essentia key profile / rhythm method | `MASHUP_ESSENTIA_KEY_PROFILE` / `MASHUP_ESSENTIA_RHYTHM` | `essentia_key_profile` / `essentia_rhythm_method` | `edma` / `degara` |
 | Essentia model downloads | `MASHUP_ESSENTIA_MODEL_FETCH` | — | on (`0` never downloads) |
 | allin1 checkpoint | `MASHUP_ALLIN1_MODEL` | `allin1_model` | `harmonix-fold0` (one fold, ~⅛ of the ensemble's inference); `harmonix-all` is the 8-fold ensemble (§9) |
-| Torch device (allin1 and Demucs) | `MASHUP_ALLIN1_DEVICE` | `allin1_device` | `cpu` (`cuda` uses a GPU when torch sees one, else falls back to cpu) |
+| Torch device (allin1 and Demucs) | `MASHUP_ALLIN1_DEVICE` | `allin1_device` | `mps` — the Mac's GPU — on Apple Silicon, for stem separation only (§5.3); `cpu` elsewhere (`cuda` uses a GPU when torch sees one). Either GPU falls back to cpu when torch does not see it; `cpu` turns it off |
 | Demucs window overlap | `MASHUP_DEMUCS_OVERLAP` | `demucs_overlap` | `0.25` (Demucs' default; 0.1 is ~15 % less separation work — listen before moving it) |
 | allin1 beside Demucs | `MASHUP_ALLIN1_PARALLEL` / `MASHUP_ALLIN1_THREADS` | `allin1_parallel` / `allin1_threads` | off / `DEMUCS_THREADS` (on: allin1 takes its own gate; split the cores between the two and check memory first) |
 | allin1 limits | `MASHUP_ALLIN1_MAX_SECS` / `MASHUP_ALLIN1_MEM_BUDGET_MB` | `allin1_max_secs` / `allin1_mem_budget_mb` | `900` s (longer is skipped) / `6000` |
@@ -630,6 +630,22 @@ with ffprobe and replaces a stale preview.
   (`librosa.quality`) over the stems, the mix and the quiet windows.
 - The subprocess runs with `OMP/MKL_NUM_THREADS = DEMUCS_THREADS`
   (`separate.thread_env`), so the quick tier is never starved by torch.
+- **On Apple Silicon the separation runs on the Mac's GPU** (`mps`, §4). It
+  goes through `stems/demucs_mps.py`, which takes `python -m demucs`'s
+  arguments: torch 2.5.1 refuses a GPU convolution whose result is over 65,536
+  long on any side, and htdemucs's outer time layers are, so the wrapper cuts
+  those along time into pieces that give the same samples. It takes 2 CPU
+  threads from the core budget, not cores − 1, so analyses run beside it. A
+  run that fails, or whose stems are not finite or do not add up to the song,
+  is separated again on the CPU (`stages.do_stems`). allin1 (natten has CPU
+  and CUDA kernels only) and Essentia stay on the CPU.
+  `scripts/bench_demucs_device.py <song>` times the GPU against the CPU and
+  compares the stems.
+  Measured on GitHub's 3-core Apple Silicon VMs (60 s of synthetic audio,
+  2 CPU threads for each device, 2026-12-29): 30.3 s on the GPU against
+  101.7 s on the CPU (macOS 15), 31.8 against 86.5 (macOS 26); one 7.8 s
+  segment matches the CPU's to 91 dB or better. A real Mac, where the CPU run
+  has more cores, and real records are not measured yet.
 
 ### 5.4 Track analysis (Essentia)
 
@@ -1317,12 +1333,12 @@ Contexts: `dock`, `track_detail`, `studio`, `parts` (Library → Parts), `mixes`
 | `api/workers/` | `pipeline_worker` + `stages` (the auto-chain); single-stage `download/stems/analysis/structure/reverify` workers behind the per-track buttons; `bulk`, `match`, `hook`, `mixdown`, `session`, `mix_resolve`, `mix_ingest`, `discovery`, `ml`, `learning` (retrain, model switch, the tick); `stem_priority` (partner-aware stems-queue priority) |
 | `ingest/` | `soundcloud.py` (yt-dlp metadata + search), `soundcloud_api.py` (**frozen** v2 resolver), `soundcloud_browse.py`, `soundcloud_recommend.py`, `match_score.py`, `tracklist_parse.py`, `firecrawl_scrape.py`, `sources.py`, `fit_hints.py`, `errors.py` |
 | `downloader/download.py` | SoundCloud-first download, verified YouTube fallback, re-verify |
-| `stems/separate.py` | htdemucs, four sources + summed instrumental |
+| `stems/` | `separate.py` (htdemucs, four sources + summed instrumental), `demucs_mps.py` (the same Demucs on the Mac's GPU) |
 | `analysis/` | `essentia_groups.py` (the analyser), `ml_models.py` (EffNet heads), `project.py` (payloads → `features`), `allin1_runner.py`, `structure.py` (the cut and per-section measurements), `phrases.py`, `hooks.py`, `quality.py`, `vocals.py`, `analyze.py` (shared tempo/key helpers), `decode.py`, `frames.py`, `registry.py` + `cache.py` (feature groups), `timeseries.py` (sidecars), `attributes.py`, `compare.py`, `threads.py` |
 | `matcher/` | `match.py`, `sections.py`, `section_score.py`, `patterns.py`, `harmony.py`, `alignment.py`, `phrase_align.py`, `effort.py`, `recipe.py`, `plan.py`, `compat.py`, `dedup.py`, `features.py`, `model_scorer.py`, `learning.py` (labels, ranker, blend, shadow gate, tick), `weight_fit.py`, `term_report.py`, `segment_match.py`, `overlay.py` (the ghost-slot overlay: every landing of a placement, priced) |
 | `render/` | `dsp.py`, `master.py`, `mixdown.py`, `session.py`, `exports.py` |
 | `frontend/src/` | `App.jsx`; `shell/` (`Sidebar` — the rail and `RETIRED_ROUTES`); `components/` (screens; `parts/` — the Library's Parts mode and its dock; `segments/` — the parts table, filters, mini studio; `AnalysisPanels.jsx` — the attribute picker, Compare, the analyser status; `pairs/pairModel.js`, `pairs/TuneDrawer.jsx`; `ui/primitives.jsx`); `hooks/`; `engine/` (`MashupEngine`, decode, grid); `api.js`, `events.js` (the pair-event buffer), `tune.js` (the Tune drawer's re-rank and the Why bar), `theme.js`, `attributes.js`; `public/soundtouch-processor.js` |
-| `scripts/` | `bench_one_pass.py` (one pass over a folder, per stage, and the once-per-track check), `bench_allin1_models.py` (ensemble vs a fold), `db_report.py` (what the database holds, read-only), `ingest_urls.py` (a library from a list of links), `fetch_essentia_models.py`, `synth_library.py` (a seeded synthetic library with planted drop-in pairs, no audio), `bench_scale.py` (scoring, listing and API cost at 2k / 5k / 10k tracks), `sim_learning.py` (a synthetic listener judging through the dock while the learning loop retrains: NDCG@10 against the rules), `bench_overlay.py` (the overlay's payload cached and uncached, and planted phrase starts against the originals), `sim_import.py` (a batch import replayed on measured stage times: time to the first Drop-in pair, arrival order against partner-aware), `timing_gate_share.py` (the share of section pairings passing the timing gate at 25 / 40 / 60 ms, and stored phrase starts against hand marks; read-only), `storage_report.py` (disk per kind and per track, measured, and projected to another size), `dedup_report.py` (how the EffNet duplicate check splits a library; read-only) |
+| `scripts/` | `bench_one_pass.py` (one pass over a folder, per stage, and the once-per-track check), `bench_allin1_models.py` (ensemble vs a fold), `bench_demucs_device.py` (stem separation on the GPU against the CPU, on one song), `db_report.py` (what the database holds, read-only), `ingest_urls.py` (a library from a list of links), `fetch_essentia_models.py`, `synth_library.py` (a seeded synthetic library with planted drop-in pairs, no audio), `bench_scale.py` (scoring, listing and API cost at 2k / 5k / 10k tracks), `sim_learning.py` (a synthetic listener judging through the dock while the learning loop retrains: NDCG@10 against the rules), `bench_overlay.py` (the overlay's payload cached and uncached, and planted phrase starts against the originals), `sim_import.py` (a batch import replayed on measured stage times: time to the first Drop-in pair, arrival order against partner-aware), `timing_gate_share.py` (the share of section pairings passing the timing gate at 25 / 40 / 60 ms, and stored phrase starts against hand marks; read-only), `storage_report.py` (disk per kind and per track, measured, and projected to another size), `dedup_report.py` (how the EffNet duplicate check splits a library; read-only) |
 | `tests/` | pytest suite, including frontend contract tests that read the JSX/CSS; `essentia_fake.py`; `ui/` — Playwright scripts run under Node: `ui_check.cjs` (no truncated text, and the screenshots), `library_perf.cjs` (first rows, filter, sort, scroll), `overlay_perf.cjs` (the overlay's draw time while dragging, and space-to-sound) |
 
 **Tables** (`database/schema.sql`):
@@ -1717,7 +1733,7 @@ Contexts: `dock`, `track_detail`, `studio`, `parts` (Library → Parts), `mixes`
 - **Everything slow is a job, and "slow" scales with the library.**
 - **Every CPU stage computes inside the one core budget**
   (`analysis/threads.hold`, size = the machine's cores): Demucs
-  (`DEMUCS_THREADS`), allin1 (`ALLIN1_THREADS`), the analysis, quick and
+  (`separate.demucs_threads`: `DEMUCS_THREADS`, or 2 on the Mac's GPU), allin1 (`ALLIN1_THREADS`), the analysis, quick and
   structure runs (a worker's cap) and scoring (one). A new CPU-heavy step
   takes its share inside its gate, after any lock it waits on, and only
   around the compute; a nested hold on the same thread is free, so a stage
