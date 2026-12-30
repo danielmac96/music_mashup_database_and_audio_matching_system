@@ -101,15 +101,14 @@ def test_a_star_reaches_the_api_as_a_rating():
     assert "verdict, rating" in body
 
 
-def test_the_card_draws_the_four_weighted_terms():
-    """LBL / DUR / VOI / PHR — the terms score_section is a sum of. rhythm and
-    structure are deliberately absent: the first saturates and the second
-    correlates .88 with label, so both sit at zero weight."""
+def test_the_card_draws_the_three_section_terms():
+    """DUR / VOI / PHR. rhythm is absent because it saturates; label and
+    structure because they read section names, which never rank a pair."""
     terms = MODEL[MODEL.index("export const SCORE_TERMS"):]
     terms = terms[:terms.index("];")]
-    for k in ("score_label", "score_duration", "score_voice", "score_phrase"):
+    for k in ("score_duration", "score_voice", "score_phrase"):
         assert k in terms, k
-    for absent in ("score_rhythm", "score_structure"):
+    for absent in ("score_rhythm", "score_structure", "score_label"):
         assert absent not in terms, absent
 
 
@@ -119,7 +118,7 @@ def test_every_meter_explains_itself():
     section terms keep their plain names and explanations in pairModel."""
     terms = MODEL[MODEL.index("export const SCORE_TERMS"):]
     terms = terms[:terms.index("];")]
-    assert terms.count("what:") == terms.count("key:") == terms.count("name:") == 4
+    assert terms.count("what:") == terms.count("key:") == terms.count("name:") == 3
     meters = CARD[CARD.index("function metersOf("):]
     meters = meters[:meters.index("\n}")]
     for name in ('"Vocal"', '"Harmony"', '"Rhythm"', '"Energy"'):

@@ -894,7 +894,7 @@ def overlay_fingerprint(bed_id: int, vocal_id: int) -> tuple:
     scoring inputs (every writer bumps pairs_input_at, readme §7) and the
     library's (the song terms are z-scored against it), their stems'
     quality, sections, phrases, feature rows and frame sidecars, the
-    library's harmony threshold and slot floor, the active learned model —
+    library's harmony threshold and Drop-in floors, the active learned model —
     and the live scoring settings, which are not in the database."""
     import json as _json
     from config import (current_float, current_scoring_settings,
@@ -923,7 +923,7 @@ def overlay_fingerprint(bed_id: int, vocal_id: int) -> tuple:
                          FROM analysis_frames WHERE song_id IN (?, ?)),
                       (SELECT GROUP_CONCAT(key || '=' || COALESCE(value, ''))
                          FROM app_prefs WHERE key IN ('harmony_unsure_below',
-                                                      'slot_dropin_floor')),
+                                                      'dropin_floor')),
                       (SELECT COUNT(*) || ':' || COALESCE(GROUP_CONCAT(
                               id || '@' || COALESCE(activated_at, '')), '')
                          FROM models WHERE active = 1)""",

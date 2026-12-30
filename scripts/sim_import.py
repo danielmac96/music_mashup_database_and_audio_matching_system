@@ -3,7 +3,7 @@
 (readme §2, §8; criterion 5.1).
 
 On a COPY of a scored synthetic library (scripts/synth_library.py, then Score
-library — the Drop-in slot floor is the full run's), `--imports` tracks are
+library — the Drop-in floor is the full run's), `--imports` tracks are
 treated as one batch arriving at once. Nothing is separated or analysed for
 real; the pipeline's queues are replayed as a discrete-event simulation on
 durations read from the library's own `analysis_runs` medians (ms per audio
@@ -143,13 +143,13 @@ def measure_states(imports: list, log=print) -> dict:
     at first cut and after allin1."""
     from api.workers.stem_priority import priority_for, stem_promise
     from database.models import get_conn
-    from matcher.compat import slot_floor
+    from matcher.compat import dropin_floor
     from matcher.match import score_song_pairs
     from matcher.recipe import harmony_unsure_below
 
-    floor, unsure = slot_floor(), harmony_unsure_below()
+    floor, unsure = dropin_floor(), harmony_unsure_below()
     if floor is None:
-        raise SystemExit("no Drop-in slot floor: run Score library on the library first")
+        raise SystemExit("no Drop-in floor: run Score library on the library first")
     conn = get_conn()
     out = {"floor": floor, "promise": {}, "priority": {}, "score_secs": {},
            "dropins_first": set(), "dropins_refined": set()}
@@ -172,13 +172,12 @@ def measure_states(imports: list, log=print) -> dict:
     _set_aside(conn, imports, "allin1")
     _set_aside(conn, imports, "stems")
     _score_all("provisional")
-    from api.workers.stem_priority import import_priority
     from config import PRIORITY_INGEST
     for sid in imports:
         promise = stem_promise(sid)
         out["promise"][sid] = promise
         out["priority"][sid] = priority_for(promise)
-        out.setdefault("initial", {})[sid] = import_priority(sid, PRIORITY_INGEST)
+        out.setdefault("initial", {})[sid] = PRIORITY_INGEST
     # 2. After the first cut (stems back, allin1 still aside).
     _restore(conn, "stems")
     _score_all("first_cut", out["dropins_first"])
@@ -437,7 +436,7 @@ def main(argv=None) -> int:
     }
     (out / "sim_import.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
     md = [f"# Simulated import: {len(imports)} tracks into {len(all_ids):,}",
-          "", f"Arrival orders replayed: {args.orders}; Drop-in slot floor {states['floor']}.",
+          "", f"Arrival orders replayed: {args.orders}; Drop-in floor {states['floor']}.",
           "", "| | Phase 0 (arrival) | Partner-aware |", "|---|---|---|",
           f"| First Drop-in pair, median | {summary['first_dropin_secs_median']['phase0']} s "
           f"| {summary['first_dropin_secs_median']['partner_aware']} s |",

@@ -60,11 +60,10 @@ export const EFFORT_TONE = { Free: "free", Light: "light", Heavy: "heavy" };
 
 /* ── the four score bars ─────────────────────────────────────────────────── */
 // The terms score_section is weighted from, in the order the card draws them.
-// Weights are config.SECTION_WEIGHTS, measured on the real library: label .32,
-// duration .30, voice .23, phrase .15. rhythm and structure sit at zero — the
-// first saturates (bar-profile cosine over 4/4 dance records has stdev .003)
-// and the second correlates .88 with label, so weighting both counts one
-// signal twice — which is why neither gets a bar.
+// Weights are config.SECTION_WEIGHTS. rhythm sits at zero because it saturates
+// (bar-profile cosine over 4/4 dance records has stdev .003); label and
+// structure because they read section names, which never rank a pair (readme
+// §7). None of the three gets a bar.
 // `name` is what the bars and the sort tabs print — plain words, because 31 of
 // 100 simulated users could not read LBL/DUR/VOI/PHR. `label` (the
 // abbreviation) and `what` stay as the hover text.
@@ -72,8 +71,6 @@ export const EFFORT_TONE = { Free: "free", Light: "light", Heavy: "heavy" };
 // database.models.SECTION_TERM_ORDERS. The dock's sort buttons are built from
 // this list, so a button and the bar it corresponds to cannot drift apart.
 export const SCORE_TERMS = [
-  { key: "score_label", label: "LBL", name: "Section", order: "label", color: "var(--accent)",
-    what: "label — chorus over drop ranks above verse over breakdown" },
   { key: "score_duration", label: "DUR", name: "Length", order: "duration", color: "var(--link)",
     what: "duration — the bed section covers the vocal section in bars, looping allowed" },
   { key: "score_voice", label: "VOI", name: "Vocal", order: "voice", color: "var(--run)",

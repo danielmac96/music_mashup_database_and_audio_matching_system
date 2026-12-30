@@ -335,8 +335,8 @@ def row_terms(row: Optional[dict], ctx: Optional[dict] = None) -> dict:
     row (a stored mashup_candidates row, or the same dict scored live).
 
     ``ctx`` carries what the Drop-in verdict reads beside the row, read once
-    per run by the caller (never per row): ``slot_floor``
-    (compat.slot_floor) and ``unsure_below`` (recipe.harmony_unsure_below).
+    per run by the caller (never per row): ``dropin_floor``
+    (compat.dropin_floor) and ``unsure_below`` (recipe.harmony_unsure_below).
     The verdict is compat.dropin itself on recipe.bed_shift's transpose — the
     one definition the card and the SQL filter share (readme §7)."""
     out = {name: 0.0 for name in ROW_FEATURE_NAMES}
@@ -374,7 +374,7 @@ def row_terms(row: Optional[dict], ctx: Optional[dict] = None) -> dict:
     out["timing_err_max_s"] = val("timing_err_max_ms", 0.0) / 1000.0
     shift = bed_shift(row, ctx.get("unsure_below"))
     out["abs_bed_shift"] = float(abs(shift)) if shift is not None else _MAX_SHIFT
-    is_dropin, _why = dropin({**row, "semitone_shift": shift}, ctx.get("slot_floor"))
+    is_dropin, _why = dropin({**row, "semitone_shift": shift}, ctx.get("dropin_floor"))
     out["dropin"] = 1.0 if is_dropin else 0.0
     bed_label = (row.get("inst_section_label") or "").lower()
     out[f"bed_label_{bed_label}" if bed_label in _BED_LABELS else "bed_label_other"] = 1.0

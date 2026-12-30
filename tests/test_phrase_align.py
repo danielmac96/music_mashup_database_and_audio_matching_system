@@ -9,6 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from config import TIMING_PHRASE_RATIOS  # noqa: E402
 from matcher.phrase_align import (grid_errors, overlay_clicks, phrase_ratio_fit,  # noqa: E402
                                   place, scale_grid, timing_score)
 
@@ -99,9 +100,11 @@ def test_no_grid_is_unjudged_not_failed():
 
 
 def test_phrase_ratio_rules():
-    ratios = (0.25, 0.5, 1.0, 2.0, 4.0)
+    ratios = TIMING_PHRASE_RATIOS
     assert phrase_ratio_fit(16, 16, ratios) == 1.0
-    assert phrase_ratio_fit(8, 16, ratios) == 0.9
+    assert phrase_ratio_fit(8, 16, ratios) == 1.0           # half of the bed, used clean
+    assert phrase_ratio_fit(4, 32, ratios) == 1.0           # one phrase over a long drop
+    assert phrase_ratio_fit(16, 8, ratios) == 0.9           # the bed looped twice
     assert phrase_ratio_fit(1, 16, ratios) == 0.0
     assert phrase_ratio_fit(None, 16, ratios) is None
     assert timing_score(0, 0, 25, 1.0) == 1.0

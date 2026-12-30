@@ -67,7 +67,7 @@ def library(db_path):
     return db_path
 
 
-TERMS = [("label", "score_label"), ("duration", "score_duration"),
+TERMS = [("duration", "score_duration"),
          ("voice", "score_voice"), ("phrase", "score_phrase")]
 
 
@@ -94,10 +94,10 @@ def test_a_term_order_is_not_the_score_order(library):
     """The fixture is built so it cannot be — asserted so it stays honest."""
     from database.models import get_candidates_enriched
     by_score = get_candidates_enriched(limit=10, max_per_song=0, db_path=library)
-    by_label = get_candidates_enriched(limit=10, max_per_song=0, order="label",
+    by_length = get_candidates_enriched(limit=10, max_per_song=0, order="duration",
                                        db_path=library)
     key = lambda rs: [(r["vocal_song_id"], r["inst_song_id"]) for r in rs]
-    assert key(by_score) != key(by_label)
+    assert key(by_score) != key(by_length)
 
 
 def test_score_is_still_the_default(library):
@@ -120,7 +120,7 @@ def test_the_route_accepts_the_term_orders_and_refuses_the_rest(tmp_path, monkey
     importlib.reload(mashups)
     from fastapi import HTTPException
 
-    for order in ("score", "uncertain", "label", "duration", "voice", "phrase"):
+    for order in ("score", "uncertain", "duration", "voice", "phrase"):
         assert mashups.list_candidates(order=order)["order"] == order
 
     with pytest.raises(HTTPException) as e:

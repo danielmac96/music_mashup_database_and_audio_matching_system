@@ -364,7 +364,7 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
           <button className={`pd-keepers pd-dropin${filters.dropin ? " on" : ""}`}
             aria-pressed={!!filters.dropin}
             onClick={() => setFilters({ dropin: !filters.dropin })}
-            title="Drop-ins only: keys that mix with the bed moved a semitone at most, tempo within 3 %, a bed section its own vocal used to fill, and a grid that holds — searched across every scored pair">
+            title="Drop-ins only: keys that mix with the bed moved a semitone at most, tempo within 3 %, two sections that fit closely, and a grid that holds — searched across every scored pair">
             ⤓ Drop-ins
           </button>
           <select className={`pd-sort${order !== "score" ? " on" : ""}`} value={order}

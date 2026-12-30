@@ -233,10 +233,10 @@ def _blend(rows: List[Dict], ctx: Dict, db, vocal_id: int, bed_id: int) -> None:
     blender = active_blender(db)
     if blender is None:
         return
-    from matcher.compat import slot_floor
+    from matcher.compat import dropin_floor
     from matcher.features import pair_features
     from matcher.recipe import harmony_unsure_below
-    row_ctx = {"slot_floor": slot_floor(db_path=db),
+    row_ctx = {"dropin_floor": dropin_floor(db_path=db),
                "unsure_below": harmony_unsure_below(db_path=db)}
     sections_of = ctx["sections_of"]
     blend_rows(rows, lambda r: pair_features(
@@ -283,7 +283,7 @@ def build(bed_id: int, vocal_id: int, vs: int, bs: int, phrase: int = 0,
     timing = ctx["timing_ctx"]
     stretch = ctx["stretch"]
     tol = float(timing["tol_ms"]) if timing else 25.0
-    ratios = timing.get("ratios", (0.25, 0.5, 1.0, 2.0, 4.0)) if timing else ()
+    ratios = timing.get("ratios", (0.125, 0.25, 0.5, 1.0, 2.0, 4.0)) if timing else ()
     v_phrases = timing.get("vocal_phrases") if timing else None
     b_phrases = _bed_phrases(timing, b_sec) if timing else None
     options = vocal_phrase_options(v_sec, v_phrases)

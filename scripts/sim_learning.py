@@ -116,10 +116,10 @@ def main(argv=None) -> int:
     from api.routes.mashups import list_candidates
     from database.models import get_conn, insert_pair_events, upsert_pair_feedback
     from matcher import learning
-    from matcher.compat import dropin, slot_floor
+    from matcher.compat import dropin, dropin_floor
     from matcher.recipe import bed_shift, harmony_unsure_below
 
-    floor, unsure = slot_floor(), harmony_unsure_below()
+    floor, unsure = dropin_floor(), harmony_unsure_below()
 
     def is_dropin(row):
         return bool(dropin({**row, "semitone_shift": bed_shift(row, unsure)}, floor)[0])

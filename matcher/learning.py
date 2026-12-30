@@ -217,7 +217,7 @@ class FeatureContext:
     def __init__(self, db_path=None, song_ids: Optional[Iterable[int]] = None):
         from config import current_segmentation_engine
         from database import models
-        from matcher.compat import slot_floor
+        from matcher.compat import dropin_floor
         from matcher.match import _full_by_song, _with_full_bpm, get_library_stats
         from matcher.recipe import harmony_unsure_below
         db = _db(db_path)
@@ -237,7 +237,7 @@ class FeatureContext:
         self._sections: Dict[int, list] = {}
         # The song-level half of pair_features, per song pair (bounded).
         self._song_cache: Dict[tuple, dict] = {}
-        self.row_ctx = {"slot_floor": slot_floor(db_path=db),
+        self.row_ctx = {"dropin_floor": dropin_floor(db_path=db),
                         "unsure_below": harmony_unsure_below(db_path=db)}
 
     def load_sections(self, song_ids: Iterable[int]) -> None:

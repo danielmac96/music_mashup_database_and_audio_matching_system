@@ -206,8 +206,7 @@ React (Vite) ──fetch /api/*──► FastAPI routers ──► database/mode
   of the rest of its batch, in three bands by how many, so the first
   *useful* pair lands first, not just the first pair. An upload that calls
   itself an **instrumental** (its title or tags, `ingest/fit_hints.parse`)
-  promises none — no vocal to drop in, no vacated vocal slot as a bed — and
-  is queued last in its batch (priority 11, still ahead of any backfill).
+  has no vocal to drop in, so only the pairs where it is the bed count.
 - **Threads, not processes, on one core budget.** librosa/numpy/Essentia
   release the GIL, and threads share the decode cache. Each analysis worker
   caps its BLAS/OpenMP pools at cores ÷ workers, EffNet's TensorFlow at the
@@ -315,10 +314,10 @@ pair: VOX and BED lines (title, artist, style, key, BPM) and a result line
 (percentile, tier, landing key and the bed's transpose, stretch, a **⤓ Drop-in**
 pill, ▶, stars). When several section pairings of the two songs are stored, a
 **‹ ● ○ ›** stepper switches between them. Expanding a card shows both
-sections, the **recipe** (a DO row of what building it takes, a WATCH row of
+sections (named, but the names never rank a pair), the **recipe** (a DO row of what building it takes, a WATCH row of
 what the numbers cannot promise), measured harmony, bass clash, effort, the
 **slot** in words ("lands where *X*'s own vocal was, phrase starts within
-40 ms") with the 8- or 16-bar window worth building, and the scores.
+40 ms", or "*X* had little vocal of its own here") with the 8- or 16-bar window worth building, and the scores.
 
 - **Easy first** is the default order: by tier, Drop-ins first inside each
   tier, then the score (which is already fit minus effort — and, once a
@@ -345,7 +344,7 @@ what the numbers cannot promise), measured harmony, bass clash, effort, the
   kept them apart. Pair words in it (`dropin 8A~ strong free loved
   124-128`) are previewed and pinned on ⏎ as removable filters.
 - **Why this pair**: a thin bar on every card — the match terms, the section
-  fit, the vacated slot, the learned model's adjustment (`score_total −
+  fit, the slot, the learned model's adjustment (`score_total −
   score_rule`) and the effort discount; the numbers are its tooltip.
 - A strip under the header says when pairs are stale (`↻ Re-score · N
   changed`). **★ Keepers** (here or on the rail) lists everything you rated
@@ -511,7 +510,7 @@ Resolution order: **environment variable > `settings.json` > default.**
 | Keep drums/bass/other after allin1 | `MASHUP_KEEP_ANALYSIS_STEMS` | `keep_analysis_stems` | on (Settings → Storage shows what off frees; §5.3) |
 | Keep the per-frame `.npz` sidecars | `MASHUP_KEEP_ANALYSIS_FRAMES` | `keep_analysis_frames` | on (off puts the fallback cut on librosa transforms) |
 | Timing gate / weight / phrase gap | `MASHUP_TIMING_TOL_MS` / `MASHUP_TIMING_WEIGHT` / `MASHUP_PHRASE_GAP_SECS` | `timing_tol_ms` / `timing_weight` / `phrase_gap_secs` | `25` ms / `0.30` / `0.6` s |
-| Vacated slot weight / Drop-in bonus | `MASHUP_SLOT_WEIGHT` / `MASHUP_DROPIN_BONUS` | `slot_weight` / `dropin_bonus` | `0.20` (0 scores as before the term existed) / `0.02` (an order key, never the stored score) |
+| Slot weight / Drop-in bonus | `MASHUP_SLOT_WEIGHT` / `MASHUP_DROPIN_BONUS` | `slot_weight` / `dropin_bonus` | `0.20` (0 scores as before the term existed) / `0.02` (an order key, never the stored score) |
 | Partners every track keeps under the row cap | `MASHUP_RESERVE_PARTNERS` | `reserve_partners` | `8` per side (0 = the cap alone) |
 | Learning blend: k / α cap | `MASHUP_LEARN_K` / `MASHUP_LEARN_ALPHA_MAX` | `learn_k` / `learn_alpha_max` | `40` / `0.8` (α = n_strong / (n_strong + k)) |
 | Weak-label weights | `MASHUP_WEAK_W_BUILD`, `…_LOOP`, `…_SKIP`, `…_HIDE`, `…_SHOWN`; `MASHUP_LOOP_POSITIVE_SECS` | `weak_w_build`, `weak_w_loop`, `weak_w_skip`, `weak_w_hide`, `weak_w_shown`; `loop_positive_secs` | `0.30`, `0.15`, `0.10`, `0.30`, `0.03`; `20` s (a verdict is 1.0) |
@@ -834,9 +833,15 @@ the total** at ≥ 4 st or ≥ 8 % stretch.
 
 **Section pairs** (`matcher/sections.py`). For each surviving song pair,
 `top_section_pairs` scores usable vocal sections × bed sections and keeps at
-most one row per vocal section. Section-fit terms: `label` (0.40), `duration`
-(0.35 — phrase fit in bars, looping allowed), `voice` (0.25), `phrase`,
-`rhythm`, `structure` (0 by default). Room, coverage and energy match are
+most one row per vocal section. Section-fit terms, normalised: `duration`
+(0.35 — phrase fit in bars: a shorter bed looped, or a clean part of a longer
+one), `voice` (0.25), `phrase` and `rhythm` (0 by default). **What a section is
+called never counts**: a chorus over a drop is worth what a verse over a
+breakdown is. `label` and `structure` read the names, so they are stored for
+the term report and weigh 0 whatever `section_weights` says. Usable sections
+are taken loudest first (a tie-break only); intros and outros are never used,
+and the preview hooks (§5.5) still look for a chorus or a drop, because a
+preview ranks nothing. Room, coverage and energy match are
 stored at weight 0 for the **term report** (`matcher/term_report.py`,
 `GET /api/mashups/term-report`; Settings → Learning names the terms that agree
 with you: AUC and Spearman of each term against your 4–5 vs 1–2
@@ -877,27 +882,32 @@ section cut mid-bar keeps its downbeats alone). Without it an overlap cut by
 the bed's end matched the vocal's last bar line to the bed's line a bar
 earlier and failed the pair for a bar it never plays wrong; `place`,
 `place_cached` and the overlay's band all read the closed grid. A worst error over `timing_tol_ms` (25) or a phrase ratio outside
-`TIMING_PHRASE_RATIOS` drops the pairing (the next-best bed section is tried);
+`TIMING_PHRASE_RATIOS` drops the pairing (the next-best bed section is tried).
+The ratio is the vocal phrase's bars over the bed section's: a phrase that
+fills the bed or a clean part of it (down to 4 bars over 32) scores 1, a bed
+looped 2× 0.9 and 4× 0.75;
 passing pairings blend `score_timing` in at `timing_weight` (0.30). Rows store
 the timing terms, `engine` (`allin1`, or `essentia_fallback` for a side allin1
 did not cut), `engine_version` and `pipeline`.
 
-**The vacated slot** (`score_slot`; `matcher/section_score.py`,
-`phrase_align.slot_phrase_fit`). The easiest mashup is a vocal dropped into a
-bed section where the bed's **own vocal used to be**: the arrangement already
-leaves that room and the phrasing already fits it. For a placed pairing, from
-stored values only:
+**The slot** (`score_slot`; `matcher/section_score.py`,
+`phrase_align.slot_phrase_fit`). Where the bed's **own vocal** used to sing,
+how well does the incoming one replace it? For a placed pairing, from stored
+values only:
 
-- **occupancy** (0.45) — the bed track's own `vocal_activity` in that section;
-- **phrase match** (0.35) — once the pair is placed, how close each incoming
+- **phrase match** (0.65) — once the pair is placed, how close each incoming
   phrase start (and its pickup) lands to the nearest start of the bed's
   original vocal: within a beat scores by how near, a bar away scores 0. A bed
-  whose song has phrases but none in this section is a known 0; a song with no
-  phrase rows is unmeasured;
-- **register** (0.20) — the incoming vocal's sung median (`f0`) against the
+  whose song has phrases but none in this section stores a 0 that is not
+  scored (there is no start to miss); a song with no phrase rows is unmeasured;
+- **register** (0.35) — the incoming vocal's sung median (`f0`) against the
   original's after the bed's transpose: 1 within 2 st, 0 an octave apart.
 
-An unmeasured part is 0.5. The blend replaces `slot_weight` (0.20) of the
+The slot is the blend of the parts that were measured. A bed section nobody
+sang over (`slot_occupancy`, its own `vocal_activity`, under 0.25) has nothing
+to compare: its slot is stored `NULL` and the fit takes `SLOT_TYPICAL` (0.80,
+what a sung bed's slot averages), so a bed is neither preferred nor marked
+down for having carried a vocal. The blend replaces `slot_weight` (0.20) of the
 pairing's fit, after the timing blend, so it decides *which* bed section a
 vocal section is paired with — and which of a section's bed candidates are
 placed at all — and reaches `score_total` through the section fit. Because it
@@ -965,10 +975,11 @@ when all hold:
    moved by at most one semitone (the pair's `bed_shift`). The vocal is never
    shifted, and measured harmony never widens the rule;
 2. **tempo within 3 %** after the half/double fold;
-3. **`score_slot` at or above the library's 70th percentile** — of a random
-   sample of the library's gated pairs, taken by Score library
-   (`app_prefs.slot_dropin_floor`). The stored table cannot say: it keeps the
-   best rows, which are the high-slot ones;
+3. **the pairing is at or above the library's 70th percentile of its own
+   kind** — over a sung bed section on `score_slot`, over one nobody sang on on
+   `score_section` — of a random sample of the library's gated pairs, taken by
+   Score library (`app_prefs.dropin_floor`: `slot`, `fit`). The stored table
+   cannot say: it keeps the best rows;
 4. **it passed the timing gate.**
 
 The two songs' part of that (the tempo window, and whether the keys mix as
@@ -1009,9 +1020,8 @@ could store more does not price every song pair:
 
 1. every gated song pair gets a **ceiling** — the most any of its rows could
    total: its own song terms, the key term at the best harmony its sections'
-   chroma could measure, a free transpose, its sections' best labels and voice,
-   a perfect duration fit, a perfect grid and the fullest slot the bed's
-   sections allow;
+   chroma could measure, a free transpose, its sections' best voice, a perfect
+   duration fit, a perfect grid and a perfect slot;
 2. pairs are priced exactly, in tiers of falling ceiling; once the keeper is
    full a pair whose ceiling is under its cut is skipped, and the run ends when
    the cut reaches the next tier's ceiling;
@@ -1029,7 +1039,7 @@ run that is a bounded **search**, not a certificate: once the cap is settled,
 every track has its 24 most promising unpriced partners (by ceiling, per side;
 `match.RESERVE_SEARCH` × the reserve) priced, and a track still short of 8 —
 many pairs fail the timing gate and give no row — has its next most promising
-priced round by round, up to 96 in all (`RESERVE_SEARCH_MAX`). Every reserved
+priced round by round, up to 128 in all (`RESERVE_SEARCH_MAX`). Every reserved
 row is the true row for its pair; whether it is the track's true best is what
 the search may miss (a test measures it against pricing every pair). An exact
 certificate was tried first: at 10,000 tracks its rounds had not ended after
@@ -1044,7 +1054,7 @@ What changes is what is never built — and the timing counts in the log and in
 a library too small to overflow the cap price every pair. A learned model
 does not stop the pruning: the rule selects the rows, and the model's blend
 is applied to the rows it kept (§5.8). Within one pair, each section's
-own work (its bar lines, its phrase, its label and voice terms, its unit
+own work (its bar lines, its phrase, its voice term, its unit
 chroma) is done once per run, not once per partner, and a row is put in its
 stored shape only when it is kept.
 
@@ -1239,7 +1249,7 @@ Each shape below is pinned by a contract test.
   of the bed, its own vocal and the incoming vocal). Kept per pair key and
   phrase until `overlay_fingerprint` moves — either song's scoring inputs, the
   library's, their stems, sections, phrases, feature rows and sidecars, the
-  harmony threshold and slot floor, the active model, and the live scoring
+  harmony threshold and Drop-in floors, the active model, and the live scoring
   settings. Served gzipped when the browser asks. `POST /api/studio/session`
   takes `placement: {phrase, offset_bars}`.
 - **Discover gaps** (`GET /api/discovery/gaps`) and the
@@ -1342,8 +1352,8 @@ Contexts: `dock`, `track_detail`, `studio`, `parts` (Library → Parts),
 - `sections` — the fallback (and provisional) cut; `sections_allin1` — allin1's;
   `vocal_phrases`; `allin1_analysis`; `allin1_embeddings`.
 - `mashup_candidates` — one row per section pair: sub-scores, effort, section
-  terms, harmony, alignment, timing, the slot (`score_slot` and its three
-  parts), the phrase window and where it plays (`window_vocal_*`, migration
+  terms, harmony, alignment, timing, the slot (`score_slot`, its two parts
+  and `slot_occupancy`), the phrase window and where it plays (`window_vocal_*`, migration
   12, with `effort_downbeat`), `dropin_mask` / `camelot_shift`, engine, scorer +
   model version, `score_rule` (the rule's total) and `model_prob` (the active
   model's probability; `score_total` is their blend, §5.8). Indexed for
@@ -1361,7 +1371,7 @@ Contexts: `dock`, `track_detail`, `studio`, `parts` (Library → Parts),
   `crate_items` · `embeddings` · `analysis_runs` ·
   `app_prefs` (keys: `soundcloud_profile`, `soundcloud_saved_profiles`,
   `attribute_visibility`, `last_score`, `harmony_unsure_below`,
-  `slot_dropin_floor`, `learning_state`, `library_view`, `filter_presets`).
+  `dropin_floor`, `learning_state`, `library_view`, `filter_presets`).
 
 ---
 
@@ -1464,6 +1474,13 @@ Contexts: `dock`, `track_detail`, `studio`, `parts` (Library → Parts),
   plays, likes, thumbnail, ids.
 - **NULL is unmeasured, never zero.** `alignment_offset` is `None` without a
   grid; `section_class = unknown` means no stem.
+- **Section names never rank a pair** (owner's decision, 2026-12-30). No
+  scoring term, tie-break or shortlist may prefer a combination of labels, or
+  stand in for one: rewarding a bed for having been sung over, charging a bed
+  for being longer than the vocal, or gating a 4-bar phrase out of a 32-bar
+  drop each kept drops and breakdowns out of the list. `config.SECTION_NAME_TERMS`
+  weigh 0 even when an old `settings.json` holds a weight; a test scores every
+  combination alike.
 - **`SECTION_PAIR_COLUMNS` is the tuple that binds.** Forget a new term there
   and it is discarded on every write. `score_section_pair` deliberately does not
   call `section_terms` (hot loop); a test pins the two copies together.
@@ -1478,15 +1495,15 @@ Contexts: `dock`, `track_detail`, `studio`, `parts` (Library → Parts),
 - **Drop-in has one definition: `matcher/compat.py`.** `dropin` (the card) and
   `dropin_sql` (the filter and the order keys) read the same stored
   `dropin_mask`, the same transpose (`bed_shift` ≡ `bed_shift_sql`) and the
-  same floor (`slot_floor`); a test compares them row for row with sure and
+  same floors (`dropin_floor`); a test compares them row for row with sure and
   unsure harmony both present. `camelot_compatible` is also the Library's
   `8A~` (`theme.compatibleKeys`), pinned over all 24 × 24 keys. The frontend
   never computes either. The songs' half of the rule — the tempo bit and the
   keys at the pair's transpose — is `dropin_songs_sql`, which `dropin_sql`
   is built from and the stems queue's priority reads on provisional rows
   (`api/workers/stem_priority.py`); a test pins `dropin_sql` = songs' half ∧
-  timing ∧ slot over every mask, shift and slot.
-- **The Drop-in bonus is an order key, never a stored score**, and the slot
+  timing ∧ the kind's floor over every mask, shift, fit and slot.
+- **The Drop-in bonus is an order key, never a stored score**, and each
   floor is a sample of the library, never a percentile of the table (the table
   is the top slice, so its own 70th percentile is far above the library's).
 - **Nothing in the section search reads settings.** `score_all_pairs` reads
@@ -1502,8 +1519,8 @@ Contexts: `dock`, `track_detail`, `studio`, `parts` (Library → Parts),
   skips a song pair whose ceiling is under the cut, so anything that can raise
   a row's total — a new section term, a new way the key term or the effort is
   re-priced after the section search — must raise the ceiling too, or the run
-  silently drops rows a full pricing keeps. A section term other than label
-  and voice is taken at 1, so one that can exceed 1 needs its own bound.
+  silently drops rows a full pricing keeps. A section term other than
+  voice is taken at 1, so one that can exceed 1 needs its own bound.
 - **The run's per-section cache is keyed by object identity** (`timing["_cache"]`,
   `segment_match._Snapshot.cache`): it holds each section dict beside what it
   derived, and lives exactly as long as the sections it was built from. Never
@@ -1982,6 +1999,9 @@ Phase 5 (2026-11-20, the same VM; 5,000 synthetic tracks, Score library
 | Storage at 10,000 tracks of 203 s, synthetic signal (an upper bound: noise compresses worse than music) | 1.4 TB, 136 MB a track: instrumental 44.6 MB, vocals 24.5, drums 17.7, bass 18.9, other 26.2, sidecars 1.2, the mix 3.2; `keep_analysis_stems` off frees 628 GB (46 %) |
 | Timing gate on the 300-track synthetic library (its grids are clean by construction; before the closing bar line, below) | 71.4 / 71.9 / 72.1 % of pairings, 85.1 / 85.4 / 85.9 % of vocal sections at 25 / 40 / 60 ms |
 
+The instrumentals row is from when an instrumental was queued last; it now
+waits its turn like any other track (§2).
+
 Read it with: the partner-aware order cannot beat one track's own path
 through download, quick, Demucs and analysis (~124 s here), and in this
 library 78 % of imports — every song, none of the instrumentals — have a
@@ -2008,6 +2028,24 @@ It changes stored scores: a pairing that was failed for its closing line now
 passes and is placed, so the next Score library can store a different bed
 section for a vocal section, and rows that were not stored at all. Re-run
 Score library after upgrading.
+
+**Equal sections** (§5.7, §7; 2026-12-30, the same VM; two 300-track
+synthetic libraries, Score library before and after). Section names, the
+reward for a bed that used to be sung, the charge for a bed longer than the
+vocal and the gate on a short phrase over a long bed all stopped counting:
+
+| | Before | After | Share possible |
+|---|---|---|---|
+| Seed 9: beds nobody sang over, in the top 500 | 1.6 % | 22.8 % | 25 % |
+| Choruses among those 500 beds | 92.6 % | 40.2 % | 39 % |
+| Best stored total: chorus / verse / build / breakdown / drop bed | 0.799 / 0.779 / 0.770 / 0.740 / 0.756 | 0.813 / 0.801 / 0.798 / 0.794 / 0.793 | |
+| 30 planted drop-ins: in their vocal's top five · tagged Drop-in | 25 · 29 | 26 · 29 | 30 |
+| Share of stored vocal rows that are Drop-ins | 6.8 % | 6.7 % | |
+| Score library | 77 s, 85 s | 95 s, 109 s | |
+
+It takes about a quarter longer: twice as many bed sections are placed per
+vocal section (`TIMED_CANDIDATES` 8), since most now tie on the fit. Re-run
+Score library after upgrading; until then no pair is tagged Drop-in.
 
 ## 9. Open work
 
@@ -2125,6 +2163,6 @@ Score library after upgrading.
     budget — it only runs while the pipeline is idle (§5.8).
 
 Not worth doing: raising the `rhythm` or `structure` section weights (`rhythm`
-saturates on 4/4 dance music; `structure` duplicates `label`); persistent
+saturates on 4/4 dance music; `structure` reads section names, §7); persistent
 Demucs (the model load is 2–5 s of a 2–3 min separation); a measured BPM column
 in Discover (nothing outside the library is analysed).

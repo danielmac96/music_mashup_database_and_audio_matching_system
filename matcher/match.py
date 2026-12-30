@@ -969,9 +969,9 @@ PRUNE_RUNS = True
 # partner, a track has searched for its reserve after the cap is settled.
 RESERVE_SEARCH = 3
 # ...and how many in all a track still short of its partners may have searched.
-RESERVE_SEARCH_MAX = 12
-# Gated song pairs searched, and not stored, for the library's slot floor.
-SLOT_SAMPLE_PAIRS = 3000
+RESERVE_SEARCH_MAX = 16
+# Gated song pairs searched, and not stored, for the library's section-fit floor.
+FIT_SAMPLE_PAIRS = 3000
 _BOUND_BINS = 4096
 _BOUND_TOP = 1.5
 
@@ -979,28 +979,23 @@ _BOUND_TOP = 1.5
 def _section_ceilings(feats: List[dict], usable, vocal_side: bool,
                       section_weights: Dict[str, float], cache: dict):
     """Per song on one side: the most its sections can add to a section fit,
-    whether it has any usable section at all, and — a bed — the most the
-    vacated slot can be for any vocal over it."""
-    from matcher.section_score import slot_ceiling
+    and whether it has any usable section at all."""
     from matcher.sections import _statics
     w_label = section_weights["label"]
     w_voice = section_weights["voice"]
     best = np.zeros(len(feats), dtype=np.float64)
     has = np.zeros(len(feats), dtype=bool)
-    slot = np.ones(len(feats), dtype=np.float64)
     for k, f in enumerate(feats):
         secs = usable(f["song_id"], vocal_side)
         if not secs:
             continue
         has[k] = True
-        if not vocal_side:
-            slot[k] = max(slot_ceiling(x) for x in secs)
         if vocal_side:
             best[k] = max(w_label * st[1] + w_voice * st[2]
                           for st in (_statics(x, True, cache) for x in secs))
         else:
             best[k] = max(w_label * _statics(x, False, cache)[1] for x in secs)
-    return best, has, slot
+    return best, has
 
 
 def _chroma_rows(feats: List[dict], usable, vocal_side: bool, cache: dict):
@@ -1560,12 +1555,12 @@ def _score_all_pairs(db_path=None, bpm_max_diff: Optional[float] = None,
             from database.alignment import phrases_for_songs
             TIMING_BASE["_phrases"].update(phrases_for_songs(missing, db_path=db))
 
-    slot_sample: List[float] = []
+    fit_sample: List[tuple] = []             # (score_slot or None, score_section)
 
-    def _sample_slots(pairs) -> None:
-        """The slot over a random sample of the gated pairs — what the Drop-in
-        rule ranks a slot against (compat.slot_floor). The table cannot say:
-        it keeps the best rows, which are the high-slot ones. The pairs are
+    def _sample_fits(pairs) -> None:
+        """The slot and section fit over a random sample of the gated pairs —
+        what the Drop-in rule ranks a pairing against (compat.dropin_floor).
+        The table cannot say: it keeps the best rows. The pairs are
         searched as any pair is and nothing of them is stored; the run's
         timing counts are put back as they were."""
         if TIMING_BASE is None or only is not None:
@@ -1574,8 +1569,7 @@ def _score_all_pairs(db_path=None, bpm_max_diff: Optional[float] = None,
         for top, bed in pairs:
             for sp in _section_pairs(top, bed):
                 row = sp["_row"]() if "_row" in sp else sp
-                if row.get("score_slot") is not None:
-                    slot_sample.append(float(row["score_slot"]))
+                fit_sample.append((row.get("score_slot"), float(row["score_section"])))
         TIMING_BASE["stats"].clear()
         TIMING_BASE["stats"].update(counts)
 
@@ -1602,8 +1596,8 @@ def _score_all_pairs(db_path=None, bpm_max_diff: Optional[float] = None,
         _load_phrases({x["song_id"] for t, b, _sc in voi for x in (t, b)})
         if voi:
             picks = np.random.default_rng(len(voi)).choice(
-                len(voi), size=min(SLOT_SAMPLE_PAIRS, len(voi)), replace=False)
-            _sample_slots((voi[int(k)][0], voi[int(k)][1]) for k in sorted(picks))
+                len(voi), size=min(FIT_SAMPLE_PAIRS, len(voi)), replace=False)
+            _sample_fits((voi[int(k)][0], voi[int(k)][1]) for k in sorted(picks))
         # The section search is per song pair and was the silent half of a
         # run: the bar sat at 55% for the whole of it. Report every ~1%.
         tick = max(1, len(voi) // 100)
@@ -1628,7 +1622,7 @@ def _score_all_pairs(db_path=None, bpm_max_diff: Optional[float] = None,
             section_weight=cfg["section_weight"], effort_weight=EFFORT_WEIGHT,
             timing_weight=timing_weight if TIMING_BASE is not None else None,
             slot_weight=slot_weight, cache=RUN_CACHE, reserve=reserve,
-            sample=_sample_slots, progress=progress)
+            sample=_sample_fits, progress=progress)
 
     # ── instrumental over instrumental ────────────────────────────────────────
     # Always heuristic (BPM + key gate), even when a model is active — the model
@@ -1720,11 +1714,15 @@ def _score_all_pairs(db_path=None, bpm_max_diff: Optional[float] = None,
                                 "timing": (TIMING_BASE or {}).get("stats")},
                  db_path=db)
         _record_harmony_threshold(db)
-        if slot_sample:
-            from config import DROPIN_SLOT_PERCENTILE
-            set_pref("slot_dropin_floor", {
-                "value": round(float(np.quantile(slot_sample, DROPIN_SLOT_PERCENTILE)), 4),
-                "pairings": len(slot_sample)}, db_path=db)
+        if fit_sample:
+            from config import DROPIN_FIT_PERCENTILE
+            slots = [slot for slot, _fit in fit_sample if slot is not None]
+            fits = [fit for slot, fit in fit_sample if slot is None]
+            set_pref("dropin_floor", {
+                **{key: (round(float(np.quantile(vals, DROPIN_FIT_PERCENTILE)), 4)
+                         if vals else None)
+                   for key, vals in (("slot", slots), ("fit", fits))},
+                "pairings": len(fit_sample)}, db_path=db)
     return {**results, "_scorer": active_scorer, "_model_version": model_version,
             "_engine": ENGINE,
             # {"pairs", "priced"} when the run skipped pairs that could not be
@@ -1746,8 +1744,8 @@ def _score_pruned(passes, gate: dict, keeper: _TopRows, usable, price, *,
     Every gated song pair gets a CEILING — the most any of its rows could
     total: its own song terms, with the key term at the best harmony its
     sections' chroma could measure (_harmony_ceiling), a free transpose, the
-    best labels and voice its sections offer, a perfect duration fit, a
-    perfect grid and the fullest slot the bed's sections offer. Pairs are then priced exactly, in tiers of falling ceiling;
+    best voice its sections offer, a perfect duration fit, a perfect grid
+    and a perfect slot. Pairs are then priced exactly, in tiers of falling ceiling;
     once ``keeper`` is full its cut only rises, a pair whose ceiling is under
     the cut is skipped, and the run ends when the cut reaches the next tier's
     ceiling. The gate and every row's arithmetic are untouched, so the rows
@@ -1757,6 +1755,7 @@ def _score_pruned(passes, gate: dict, keeper: _TopRows, usable, price, *,
     Returns {"pairs", "priced"}: gated song pairs, and how many were priced.
     """
     from matcher.effort import EFFORT_WEIGHTS
+    from matcher.section_score import SLOT_CEILING
     w_key = weights.get("key_score", 0)
     w_pitch = EFFORT_WEIGHTS["pitch_cost"]
     # The terms a section's own statics cannot bound are bounded by 1.
@@ -1772,10 +1771,10 @@ def _score_pruned(passes, gate: dict, keeper: _TopRows, usable, price, *,
     ceilings = []
     hist = np.zeros(_BOUND_BINS, dtype=np.int64)
     for top, bed in passes:
-        a_v, has_v, _ = _section_ceilings(top.feats, usable, True,
-                                          section_weights, cache)
-        b_b, has_b, slot_ub = _section_ceilings(bed.feats, usable, False,
-                                                section_weights, cache)
+        a_v, has_v = _section_ceilings(top.feats, usable, True,
+                                       section_weights, cache)
+        b_b, has_b = _section_ceilings(bed.feats, usable, False,
+                                       section_weights, cache)
         v_mat, v_spans, v_unknown = _chroma_rows(top.feats, usable, True, cache)
         b_mat, b_spans, b_unknown = _chroma_rows(bed.feats, usable, False, cache)
         ub = np.full((len(top.feats), len(bed.feats)), -np.inf, dtype=np.float32)
@@ -1792,8 +1791,8 @@ def _score_pruned(passes, gate: dict, keeper: _TopRows, usable, price, *,
             fit_ub = a_v[rows][:, None] + b_b[None, :] + open_terms
             if timing_weight is not None:
                 fit_ub = (1.0 - timing_weight) * fit_ub + timing_weight
-                # ...and the slot at the most this bed's sections allow.
-                fit_ub = (1.0 - slot_weight) * fit_ub + slot_weight * slot_ub[None, :]
+                # ...and the slot at the most it can be.
+                fit_ub = (1.0 - slot_weight) * fit_ub + slot_weight * SLOT_CEILING
             effort_lb = np.maximum(
                 t["effort"] - w_pitch * t["parts"]["pitch_cost"] - 2e-4, 0.0)
             bound = (((1.0 - section_weight) * whole + section_weight * fit_ub)
@@ -1816,7 +1815,7 @@ def _score_pruned(passes, gate: dict, keeper: _TopRows, usable, price, *,
         counts = [int(np.count_nonzero(np.isfinite(ub))) for ub in ceilings]
         chosen = []
         for (top, bed), ub, n in zip(passes, ceilings, counts):
-            quota = min(n, int(round(SLOT_SAMPLE_PAIRS * n / max(1, sum(counts)))))
+            quota = min(n, int(round(FIT_SAMPLE_PAIRS * n / max(1, sum(counts)))))
             seen = set()
             tries = 0
             while len(seen) < quota and tries < 200:

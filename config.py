@@ -498,8 +498,6 @@ PRIORITY_PROMISE_HIGH = 7   # >= STEM_PROMISE_MANY likely Drop-in partners
 PRIORITY_PROMISE_MID  = 8   # >= STEM_PROMISE_SOME
 PRIORITY_PROMISE_LOW  = 9   # at least one
 PRIORITY_INGEST   = 10    # tracks arriving from an import
-PRIORITY_INGEST_INSTRUMENTAL = 11  # an import that calls itself an instrumental:
-                                   # it cannot give a Drop-in, so it goes last in its batch
 PRIORITY_BACKFILL = 30    # bulk re-processing of the library
 STEM_PROMISE_MANY = _resolve_int("MASHUP_STEM_PROMISE_MANY", "stem_promise_many", 8)
 STEM_PROMISE_SOME = _resolve_int("MASHUP_STEM_PROMISE_SOME", "stem_promise_some", 3)
@@ -544,19 +542,20 @@ SECTION_WEIGHT = 0.25
 
 # ── The vacated slot and Drop-in (readme §5.7) ────────────────────────────────
 # How much of a placed pairing's section fit is the slot term: how well the
-# incoming vocal replaces the vocal the bed section used to carry (occupancy,
-# phrase starts, register). Moderate: enough that a bed's sung chorus beats
-# its drop for a vocal that fits it, not enough to bury a good instrumental
-# bed. 0 scores exactly as before the term existed.
+# incoming vocal replaces the vocal the bed section used to carry (phrase
+# starts, register). A bed section nobody sang over has nothing to compare and
+# takes a typical slot (section_score.SLOT_TYPICAL): neither kind of bed is
+# preferred. 0 scores exactly as before the term existed.
 SLOT_WEIGHT = 0.20
 # What a Drop-in pair is lifted by in the listing's order (never in the stored
 # total). Bounded, and small against the 0.05-0.10 a tier spans.
 DROPIN_BONUS = 0.02
 # The Drop-in rule's fixed thresholds (owner-approved): tempo within this
-# share after the half/double fold, the slot at or above this library
-# percentile, the bed moved by at most this many semitones.
+# share after the half/double fold, the pairing at or above this percentile of
+# the library's pairings of its own kind (over a sung bed, its slot; over one
+# nobody sang on, its section fit), the bed moved by at most this many semitones.
 DROPIN_TEMPO_PCT = 3.0
-DROPIN_SLOT_PERCENTILE = 0.70
+DROPIN_FIT_PERCENTILE = 0.70
 DROPIN_MAX_SHIFT_ST = 1
 
 # ── The learning loop (readme §5.8) ──────────────────────────────────────────
@@ -604,11 +603,12 @@ EXPLORE_EVERY = 8
 #              (0% at the neutral fallback): bar-profile cosine saturates
 #              because 4/4 dance records all have the same bar-level onset
 #              shape. Weighting it rescales the list rather than reordering it.
-#   structure  rho +0.88 with `label`. Both are functions of the same two
-#              section labels, so weighting both counts one signal twice.
-#              Any weight it gets should come OUT of label's budget.
+# `label` and `structure` read the section NAMES (chorus over drop, verse over
+# verse). They are always 0 (SECTION_NAME_TERMS below): no combination of
+# section names ranks above another, whatever settings.json saved from the old
+# tuning panel. Both are still measured and stored.
 SECTION_WEIGHTS = {
-    "label":     0.40,
+    "label":     0.0,
     "duration":  0.35,
     "voice":     0.25,
     "phrase":    0.0,
@@ -640,9 +640,11 @@ MAX_CANDIDATE_ROWS = 200_000
 # section fit in allin1 mode only; essentia mode is unchanged.
 TIMING_TOL_MS = 25.0
 TIMING_WEIGHT = 0.30
-# Allowed vocal-bars : bed-bars ratios. 1 = 16 over 16; 2 = the bed's 16 under
-# an 8-bar vocal repeated; 0.5 = an 8-bar bed looped under 16 bars of vocal.
-TIMING_PHRASE_RATIOS = (0.25, 0.5, 1.0, 2.0, 4.0)
+# Allowed vocal-phrase-bars : bed-section-bars ratios. 1 = 16 over 16; 2 = an
+# 8-bar bed looped under 16 bars of vocal; under 1 the bed is the longer one
+# and the phrase fills a clean part of it (0.125 = a 4-bar phrase over a 32-bar
+# drop: without it, long drops were gated out for being long).
+TIMING_PHRASE_RATIOS = (0.125, 0.25, 0.5, 1.0, 2.0, 4.0)
 # Phrase detection on the vocal stem: a sung onset after at least this much
 # quiet (or one beat, whichever is longer) starts a phrase; an onset more than
 # PHRASE_PICKUP_MAX_BEATS from its nearest downbeat is not a phrase start.
@@ -733,8 +735,13 @@ _SECTION_WEIGHT_KEYS = ("label", "duration", "voice",
                         "phrase", "rhythm", "structure")
 
 
+# Terms that read what a section is CALLED. Never weighted (readme §7).
+SECTION_NAME_TERMS = ("label", "structure")
+
+
 def current_section_weights() -> dict:
-    """The six score_section weights, normalised to sum to 1.
+    """The six score_section weights, normalised to sum to 1. The two that read
+    section names (SECTION_NAME_TERMS) are 0 whatever was saved.
 
     Same contract as current_match_weights: normalised rather than validated, so
     dragging one slider does not silently rescale every section score in the
@@ -743,6 +750,8 @@ def current_section_weights() -> dict:
     out = dict(SECTION_WEIGHTS)
     if isinstance(saved, dict):
         for key in _SECTION_WEIGHT_KEYS:
+            if key in SECTION_NAME_TERMS:
+                continue
             try:
                 val = float(saved[key])
             except (KeyError, TypeError, ValueError):

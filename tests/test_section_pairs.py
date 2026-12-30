@@ -21,16 +21,27 @@ def _sec(idx, start, end, label, *, energy=0.7, vp=0.7, conf=0.8):
 
 # ── the chooser ───────────────────────────────────────────────────────────────
 
-def test_chorus_over_drop_beats_verse_over_breakdown():
-    from matcher.sections import best_section_pair
-    vocals = [_sec(0, 0, 30, "verse"), _sec(1, 30, 60, "chorus")]
-    beds = [_sec(0, 0, 30, "breakdown"), _sec(1, 30, 60, "drop")]
-    best = best_section_pair(vocals, beds, 1.0)
-    assert best["vocal_section_idx"] == 1
-    assert best["inst_section_idx"] == 1
-    assert best["vocal_section_label"] == "chorus"
-    assert best["inst_section_label"] == "drop"
-    assert 0.0 <= best["score_section"] <= 1.0
+def test_no_combination_of_section_names_beats_another():
+    """Dan, 2026-12-30: chorus over drop is not worth more than verse over
+    breakdown. Two sections alike in everything but their names score the
+    same, in every combination."""
+    from matcher.sections import score_section_pair
+    names = ("verse", "chorus", "bridge", "drop", "breakdown", "build")
+    scores = {score_section_pair(_sec(0, 0, 30, v), _sec(0, 0, 30, b), 1.0, 128.0)
+              for v in names for b in names}
+    assert len(scores) == 1
+
+
+def test_the_same_names_in_any_order_keep_the_same_sections():
+    """The order sections are offered in settles ties, so it may not read the
+    names either: swapping them changes nothing."""
+    from matcher.sections import top_section_pairs
+    def picks(a, b):
+        vocals = [_sec(0, 0, 30, a), _sec(1, 30, 60, b)]
+        beds = [_sec(0, 0, 30, b), _sec(1, 30, 60, a)]
+        return [(p["vocal_section_idx"], p["inst_section_idx"])
+                for p in top_section_pairs(vocals, beds, 1.0)]
+    assert picks("chorus", "breakdown") == picks("breakdown", "chorus")
 
 
 def test_duration_fit_breaks_a_label_tie():
@@ -101,6 +112,17 @@ def test_selection_is_deterministic():
     first = best_section_pair(vocals, beds, 1.0)
     for _ in range(3):
         assert best_section_pair(vocals, beds, 1.0) == first
+
+
+def test_a_longer_bed_fits_as_well_as_a_shorter_one():
+    """Drops run 16-32 bars, verses 8-16: half of a drop is as clean a fit as
+    a verse looped twice."""
+    from matcher.sections import phrase_fit
+    half = phrase_fit(32.0, 64.0, 120.0)             # 16 bars over 32
+    looped = phrase_fit(64.0, 32.0, 120.0)           # 32 bars over 16
+    assert half["fit"] == looped["fit"] == 1.0
+    assert (half["repeats"], half["note"]) == (1, None) and looped["repeats"] == 2
+    assert phrase_fit(32.0, 48.0, 120.0)["fit"] == 0.75   # 16 over 24 is not clean
 
 
 def test_duration_fit_edges():

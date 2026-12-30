@@ -122,7 +122,7 @@ def key_relation(vocal_camelot: Optional[str], bed_camelot: Optional[str]) -> Op
 
 
 # ── Drop-in ──────────────────────────────────────────────────────────────────
-# The easy win, named: a vocal that goes into a bed's vacated vocal slot with
+# The easy win, named: a vocal and a bed section that go together with
 # next to nothing done to either record (readme §5.7). Decided here, once —
 # the card's pill, the `dropin=1` filter and the order key are this rule; the
 # frontend never computes it.
@@ -175,23 +175,29 @@ def _key_bit(shift: int) -> int:
     return {0: DROPIN_KEY_AS_IS, -1: DROPIN_KEY_DOWN, 1: DROPIN_KEY_UP}.get(shift, 0)
 
 
-def slot_floor(db_path=None) -> Optional[float]:
-    """The `score_slot` a Drop-in must reach: the DROPIN_SLOT_PERCENTILE of the
-    slot over a random sample of this library's gated pairs, written by Score
-    library (app_prefs.slot_dropin_floor). The stored table cannot say — it
-    keeps the best rows, which are the high-slot ones, so its own percentile
-    sits far above the library's. None before the first full run."""
+def dropin_floor(db_path=None) -> Optional[tuple]:
+    """(slot, fit): what a Drop-in's pairing must reach. A bed section its own
+    vocal used to fill is judged on `score_slot`, one nobody sang over (it has
+    no slot) on `score_section`, each against the DROPIN_FIT_PERCENTILE of its
+    own kind over a random sample of this library's gated pairs, written by
+    Score library (app_prefs.dropin_floor). So neither kind of bed has the
+    easier bar. The stored table cannot say: it keeps the best rows. None
+    before the first full run."""
     try:
         from database.models import DB_PATH, get_pref
-        pref = get_pref("slot_dropin_floor",
-                        db_path=db_path if db_path is not None else DB_PATH) or {}
-        v = pref.get("value")
-        return None if v is None else float(v)
-    except Exception:  # noqa: BLE001 — a threshold is never worth a 500
+        return parse_floor(get_pref(
+            "dropin_floor", db_path=db_path if db_path is not None else DB_PATH))
+    except Exception:
         return None
 
 
-def dropin(row: Dict, floor: Optional[float]) -> tuple:
+def parse_floor(pref) -> Optional[tuple]:
+    """app_prefs.dropin_floor as (slot, fit), or None when it holds neither."""
+    slot, fit = _num((pref or {}).get("slot")), _num((pref or {}).get("fit"))
+    return None if slot is None and fit is None else (slot, fit)
+
+
+def dropin(row: Dict, floor: Optional[tuple]) -> tuple:
     """(dropin, reason) for a listing row that carries its `semitone_shift`
     (matcher/recipe.bed_shift) and its stored `dropin_mask`.
 
@@ -199,9 +205,9 @@ def dropin(row: Dict, floor: Optional[float]) -> tuple:
     DROPIN_MAX_SHIFT_ST and the keys then mix (camelot_compatible — as they
     stand, or after that move; the vocal is never shifted, and measured
     harmony never widens this); the tempi are within DROPIN_TEMPO_PCT after
-    the fold; its `score_slot` sits at or above the library's
-    DROPIN_SLOT_PERCENTILE (``floor``, from slot_floor); and it passed
-    the timing gate. The reason says why, or names the first rule it missed.
+    the fold; its pairing is among the library's best of its kind — `score_slot`
+    over a sung bed section, `score_section` over one nobody sang on (``floor``,
+    from dropin_floor); and it passed the timing gate. The reason says why, or names the first rule it missed.
     A row scored before the rule existed (no mask) is not one."""
     from config import DROPIN_MAX_SHIFT_ST, DROPIN_TEMPO_PCT
     mask = row.get("dropin_mask")
@@ -219,23 +225,29 @@ def dropin(row: Dict, floor: Optional[float]) -> tuple:
         return False, f"tempo more than {DROPIN_TEMPO_PCT:g} % apart"
     if row.get("timing_ok") != 1:
         return False, "grid not judged"
-    slot = _num(row.get("score_slot"))
-    if floor is None or slot is None or slot < floor:
-        return False, "no vacated vocal slot"
+    slot_floor, fit_floor = floor or (None, None)
+    slot, fit = _num(row.get("score_slot")), _num(row.get("score_section"))
+    got, need = (fit, fit_floor) if slot is None else (slot, slot_floor)
+    if need is None or got is None or got < need:
+        return False, "the two sections fit less closely"
     key = ("keys mix as they are" if shift == 0 or mask & DROPIN_KEY_AS_IS
            else f"bed {shift:+d} st")
-    return True, f"{key} · tempo within {DROPIN_TEMPO_PCT:g} % · {slot_reason(row)}"
+    said = [key, f"tempo within {DROPIN_TEMPO_PCT:g} %", slot_reason(row)]
+    return True, " · ".join(x for x in said if x)
 
 
 def slot_reason(row: Dict) -> Optional[str]:
     """The slot in words for the expanded card: "lands where the bed's own
-    vocal was, phrase starts within 40 ms". None without a measured slot."""
+    vocal was, phrase starts within 40 ms". None when neither was measured."""
+    from matcher.section_score import SLOT_SUNG_MIN
     occ = _num(row.get("slot_occupancy"))
-    if row.get("score_slot") is None or occ is None:
+    if occ is None:
         return None
     who = _text(row.get("inst_title")) or "the bed"
-    if occ < 0.25:
+    if occ < SLOT_SUNG_MIN:
         return f"{who} had little vocal of its own here"
+    if row.get("score_slot") is None:
+        return None
     out = f"lands where {who}'s own vocal was"
     err = _num(row.get("slot_phrase_err_ms"))
     match = _num(row.get("slot_phrase_match"))
@@ -261,7 +273,7 @@ def dropin_songs_sql(mc: str = "mc") -> str:
     """The two SONGS' half of the Drop-in rule as a SQL boolean: the stored
     mask says the tempi are within DROPIN_TEMPO_PCT and the keys mix at the
     pair's transpose (bed_shift_sql, at most DROPIN_MAX_SHIFT_ST). What a
-    provisional (mix-only) row can already say — the slot and the timing gate
+    provisional (mix-only) row can already say — the section fit and the timing gate
     wait for stems. ``dropin_sql`` is this plus those two, so the stem
     priority (api/workers/stem_priority) and the card can never disagree on
     the songs' part. Takes ONE bound parameter, bed_shift_sql's."""
@@ -275,11 +287,14 @@ def dropin_songs_sql(mc: str = "mc") -> str:
             f"AND ({mc}.dropin_mask & {key}) != 0)")
 
 
-def dropin_sql(floor: Optional[float], mc: str = "mc") -> str:
+def dropin_sql(floor: Optional[tuple], mc: str = "mc") -> str:
     """`dropin` as a 0/1 SQL expression — the same rule, on the stored mask.
-    ``floor`` is slot_floor's. Takes ONE bound parameter, bed_shift_sql's."""
-    slot_at_least = "0" if floor is None else f"{mc}.score_slot >= {float(floor)!r}"
-    return (f"(CASE WHEN {mc}.timing_ok = 1 AND ({slot_at_least}) "
+    ``floor`` is dropin_floor's. Takes ONE bound parameter, bed_shift_sql's."""
+    slot, fit = floor or (None, None)
+    over_sung = "0" if slot is None else f"{mc}.score_slot >= {float(slot)!r}"
+    over_unsung = "0" if fit is None else f"{mc}.score_section >= {float(fit)!r}"
+    fits = (f"CASE WHEN {mc}.score_slot IS NULL THEN {over_unsung} ELSE {over_sung} END")
+    return (f"(CASE WHEN {mc}.timing_ok = 1 AND ({fits}) "
             f"AND {dropin_songs_sql(mc)} THEN 1 ELSE 0 END)")
 
 

@@ -2072,7 +2072,6 @@ def get_candidates(min_score: float = 0.0, limit: int = 100,
 # draws these same four as LBL / DUR / VOI / PHR on every card — one table, so a
 # sort button and the bar it corresponds to can never drift apart.
 SECTION_TERM_ORDERS = {
-    "label": "score_label",
     "duration": "score_duration",
     "voice": "score_voice",
     "phrase": "score_phrase",
@@ -2298,15 +2297,15 @@ def get_candidates_enriched(combo_type: str = "", min_score: float = 0.0,
     extra is (clauses on alias ``mc``, their parameters) from brief_sql: the
     Find a match page's filters. They only narrow the list, never order it."""
     from config import current_float
-    from matcher.compat import dropin_sql, parse_tiers, tier_sql
+    from matcher.compat import dropin_sql, parse_floor, parse_tiers, tier_sql
     from matcher.recipe import HARMONY_SURE
     offset = max(0, int(offset or 0))
     tiers = parse_tiers(tier)
     conn = get_conn(db_path)
 
     def _threshold(key: str, default):
-        """A library threshold Score library wrote — recipe.harmony_unsure_below
-        and compat.slot_floor — read on this connection, not one of its own."""
+        """A library threshold Score library wrote (recipe.harmony_unsure_below),
+        read on this connection, not one of its own."""
         try:
             v = (get_pref(key, conn=conn) or {}).get("value")
             return default if v is None else float(v)
@@ -2333,7 +2332,11 @@ def get_candidates_enriched(combo_type: str = "", min_score: float = 0.0,
         "score_total", pct, scale=100.0)).replace("?", repr(float(unsure_below)))
     # The Drop-in rule in SQL, its one parameter (the unsure threshold) inline
     # so the expression can sit in the filter and the order alike.
-    dropin_expr = dropin_sql(_threshold("slot_dropin_floor", None)).replace(
+    try:
+        floor = parse_floor(get_pref("dropin_floor", conn=conn))
+    except sqlite3.Error:
+        floor = None
+    dropin_expr = dropin_sql(floor).replace(
         "?", repr(float(unsure_below)))
     bonus = current_float("dropin_bonus")
     ranked_sql = (f"(mc.score_total + {bonus!r} * {dropin_expr})" if bonus > 0

@@ -39,13 +39,13 @@ def _song(models, title, status="analysed", allin1_state=None):
 
 
 def _row(models, vocal, bed, *, scorer="provisional", mask=1 | 2, shift=0,
-         total=0.6, timing_ok=None, slot=None, vsec=None):
+         total=0.6, timing_ok=None, fit=None, vsec=None, slot=None):
     conn = models.get_conn()
     conn.execute(
         "INSERT INTO mashup_candidates (combo_type, vocal_song_id, inst_song_id, "
-        "scorer, dropin_mask, camelot_shift, score_total, timing_ok, score_slot, "
-        "vocal_section_idx) VALUES ('vocal_over_instrumental',?,?,?,?,?,?,?,?,?)",
-        (vocal, bed, scorer, mask, shift, total, timing_ok, slot, vsec))
+        "scorer, dropin_mask, camelot_shift, score_total, timing_ok, score_section, "
+        "vocal_section_idx, score_slot) VALUES ('vocal_over_instrumental',?,?,?,?,?,?,?,?,?,?)",
+        (vocal, bed, scorer, mask, shift, total, timing_ok, fit, vsec, slot))
     conn.commit()
     conn.close()
 
@@ -70,10 +70,9 @@ def test_stem_promise_counts_likely_dropins_with_separated_partners(tmp_path, mo
     assert p["best"] == 0.7
 
 
-def test_an_upload_that_calls_itself_instrumental_promises_nothing(tmp_path, monkeypatch):
-    """No vocal to drop in, and no vacated vocal slot as a bed: whatever its
-    provisional rows say, it is not promoted, and it is queued last in its
-    batch — but never behind a backfill, and a button keeps its priority."""
+def test_an_upload_that_calls_itself_instrumental_promises_as_a_bed(tmp_path, monkeypatch):
+    """It has no vocal to drop in, so only the rows where it is the bed count;
+    and it waits its turn in the batch like any other track."""
     config, models = _setup(tmp_path, monkeypatch)
     from api.workers import stem_priority
     inst = _song(models, "Night Drive (Instrumental)", status="downloaded")
@@ -82,18 +81,15 @@ def test_an_upload_that_calls_itself_instrumental_promises_nothing(tmp_path, mon
     _row(models, inst, lib)
     _row(models, song, lib, vsec=1)
     assert stem_priority.stem_promise(inst)["dropin_partners"] == 0
+    _row(models, lib, inst, vsec=2)
+    assert stem_priority.stem_promise(inst)["dropin_partners"] == 1
     assert stem_priority.stem_promise(inst)["role"] == "instrumental"
     assert stem_priority.stem_promise(song)["dropin_partners"] == 1
-    ip = stem_priority.import_priority
-    assert ip(inst, config.PRIORITY_INGEST) == config.PRIORITY_INGEST_INSTRUMENTAL
-    assert config.PRIORITY_INGEST < config.PRIORITY_INGEST_INSTRUMENTAL < config.PRIORITY_BACKFILL
-    assert ip(song, config.PRIORITY_INGEST) == config.PRIORITY_INGEST
-    assert ip(inst, config.PRIORITY_USER) == config.PRIORITY_USER
     from api import jobs, queue_runner
     from api.workers import pipeline_worker
     monkeypatch.setattr(pipeline_worker, "next_stage", lambda sid: "download")
     job = queue_runner.enqueue_song(inst)
-    assert jobs.get(job)["priority"] == config.PRIORITY_INGEST_INSTRUMENTAL
+    assert jobs.get(job)["priority"] == config.PRIORITY_INGEST
     while queue_runner.waiting("download"):
         queue_runner.take("download", block=False)
 
@@ -147,7 +143,7 @@ def test_dispatch_to_stems_puts_the_promising_import_first(tmp_path, monkeypatch
     assert (first, second) == (good, plain)
 
 
-def test_dropin_sql_is_the_songs_half_plus_slot_and_timing(tmp_path, monkeypatch):
+def test_dropin_sql_is_the_songs_half_plus_fit_and_timing(tmp_path, monkeypatch):
     config, models = _setup(tmp_path, monkeypatch)
     from matcher.compat import dropin_songs_sql, dropin_sql
     a, b = _song(models, "a"), _song(models, "b")
@@ -155,18 +151,19 @@ def test_dropin_sql_is_the_songs_half_plus_slot_and_timing(tmp_path, monkeypatch
     for mask in range(16):
         for shift in (-2, -1, 0, 1, 2):
             for t_ok in (0, 1, None):
-                for slot in (0.1, 0.9):
+                for fit, slot in ((0.1, None), (0.9, None), (0.9, 0.1), (0.1, 0.9)):
                     n += 1
                     _row(models, a, b, scorer="heuristic", mask=mask, shift=shift,
-                         timing_ok=t_ok, slot=slot, vsec=n)
+                         timing_ok=t_ok, fit=fit, vsec=n, slot=slot)
     conn = models.get_conn()
     rows = conn.execute(
-        f"SELECT {dropin_sql(0.5, 'mc')}, {dropin_songs_sql('mc')}, timing_ok, "
-        f"score_slot FROM mashup_candidates mc", (0.15, 0.15)).fetchall()
+        f"SELECT {dropin_sql((0.5, 0.6), 'mc')}, {dropin_songs_sql('mc')}, timing_ok, "
+        f"score_section, score_slot FROM mashup_candidates mc", (0.15, 0.15)).fetchall()
     conn.close()
-    assert len(rows) == 16 * 5 * 3 * 2
-    for full, songs, t_ok, slot in rows:
-        assert full == int(bool(songs) and t_ok == 1 and slot >= 0.5)
+    assert len(rows) == 16 * 5 * 3 * 4
+    for full, songs, t_ok, fit, slot in rows:
+        assert full == int(bool(songs) and t_ok == 1
+                           and (fit >= 0.6 if slot is None else slot >= 0.5))
 
 
 def test_simulator_separates_the_promoted_track_first():

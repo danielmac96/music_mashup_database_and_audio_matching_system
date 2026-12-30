@@ -161,10 +161,13 @@ def test_section_weights_round_trip(client):
     assert r.status_code == 200 and r.json()["restart_required"] is False
 
     w = config.current_section_weights()
-    assert w["phrase"] == pytest.approx(0.15)
+    # The label weight an old tuning panel saved is ignored: section names
+    # never rank a pair (readme §7). The rest are normalised without it.
+    assert w["label"] == w["structure"] == 0.0
+    assert w["phrase"] == pytest.approx(0.15 / 0.68)
     assert sum(w.values()) == pytest.approx(1.0)   # normalised on read
     assert c.get("/api/settings").json()["section_weights"]["value"]["phrase"] \
-        == pytest.approx(0.15)
+        == pytest.approx(0.15 / 0.68)
 
 
 @pytest.mark.parametrize("payload", [
