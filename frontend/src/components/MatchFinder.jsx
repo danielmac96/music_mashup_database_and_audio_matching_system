@@ -43,7 +43,7 @@ export function MatchFinder({ finder, ratings, notes, player, durationOf, onOpen
     setExpanded(expanded === k ? null : k);
   };
 
-  // Keys: arrows move, space loop, 1–5 rate, ⏎ expand, h hide.
+  // Keys: arrows move, space loop, 1–5 rate, ⏎ expand, O Studio, h hide.
   useEffect(() => {
     if (!keysOn) return undefined;
     const onKey = (e) => {
@@ -60,6 +60,7 @@ export function MatchFinder({ finder, ratings, notes, player, durationOf, onOpen
       else if (e.key === " ") play(c, cursor);
       else if (e.key === "Enter") toggle(c, cursor);
       else if (/^[1-5]$/.test(e.key)) ratings.rate(c, Number(e.key), "match");
+      else if (e.key === "o" || e.key === "O") studio(c);
       else if (e.key === "h" || e.key === "H") hide(c);
       else return;
       e.preventDefault();
@@ -181,7 +182,7 @@ export function MatchFinder({ finder, ratings, notes, player, durationOf, onOpen
       </div>
       {visible.length > 0 && (
         <div className="pd-keys"><span className="mono">
-          arrows move · space loop · 1–5 rate · ⏎ expand · h hide · double-click Studio</span></div>
+          arrows move · space loop · 1–5 rate · ⏎ expand · h hide · O or double-click Studio</span></div>
       )}
     </main>
   );

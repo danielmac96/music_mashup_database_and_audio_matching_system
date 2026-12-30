@@ -148,16 +148,47 @@ export function PairCard({ candidate: c, rating, onRate, focused = false, expand
   useEffect(() => () => clearTimeout(clickTimer.current), []);
   const onClick = (e) => {
     if (e.detail > 1) return;
-    if (!expanded) { onToggle?.(); return; }
+    if (!expanded) { watchSecondClick(e); onToggle?.(); return; }
     clearTimeout(clickTimer.current);
     clickTimer.current = setTimeout(() => onToggle?.(), DBL_CLICK_MS);
   };
-  const onDoubleClick = () => { clearTimeout(clickTimer.current); onStudio?.(); };
+  // The first click opens the card at once, which can slide it out from under
+  // the pointer (the card above closes, the list scrolls), so the second click
+  // of a double-click used to land on another card or on a button. For half a
+  // second, a click at the same spot still means THIS pair.
+  const studioRef = useRef(onStudio);
+  studioRef.current = onStudio;
+  const opened = useRef(false);            // by the second click: its dblclick is spent
+  const stopWatch = useRef(null);
+  useEffect(() => () => stopWatch.current?.(), []);
+  const watchSecondClick = ({ clientX: x, clientY: y }) => {
+    stopWatch.current?.();
+    opened.current = false;
+    const second = (e) => {
+      stopWatch.current?.();
+      if (Math.hypot(e.clientX - x, e.clientY - y) > SECOND_CLICK_PX) return;
+      e.preventDefault();
+      e.stopPropagation();
+      opened.current = true;
+      studioRef.current?.();
+    };
+    const timer = setTimeout(() => stopWatch.current?.(), SECOND_CLICK_MS);
+    window.addEventListener("click", second, true);
+    stopWatch.current = () => {
+      clearTimeout(timer);
+      window.removeEventListener("click", second, true);
+      stopWatch.current = null;
+    };
+  };
+  const onDoubleClick = () => {
+    if (opened.current) { opened.current = false; return; }
+    clearTimeout(clickTimer.current); onStudio?.();
+  };
 
   return (
     <div className={`pair-card${focused ? " focused" : ""}${expanded ? " expanded" : ""}`
         + `${playing ? " playing" : ""}${hidden ? " is-hidden" : ""}`}
-      title="Click to expand (⏎) · double-click opens Studio"
+      title="Click to expand (⏎) · double-click (or O) opens Studio"
       onClick={onClick} onDoubleClick={onDoubleClick}>
       <div className="pc-grid">
         <span className="pc-role vox mono">VOX</span>
@@ -367,7 +398,7 @@ function Expanded({ c, rating, note, onNote, reasons, onReason, onStudio,
       {rating && onReason && <WhyRow rating={rating} reasons={reasons} onReason={onReason} />}
 
       <div className="pcx-actions">
-        <button className="btn-primary" onClick={onStudio} title="Open both tracks in Studio">Open in Studio</button>
+        <button className="btn-primary" onClick={onStudio} title="Open both tracks in Studio (O)">Open in Studio</button>
         {onNote && (
           <input className="pcx-note grow" value={draft}
             placeholder="Note — opener · use the 2nd chorus"
@@ -395,6 +426,9 @@ function Expanded({ c, rating, note, onNote, reasons, onReason, onStudio,
 }
 
 const DBL_CLICK_MS = 260;
+// How long, and how far, a second click still belongs to the first.
+const SECOND_CLICK_MS = 500;
+const SECOND_CLICK_PX = 6;
 
 // The reasons beside a verdict (never in place of one). `keys` shows the key
 // that tags each one — q w e r… — on the row under a card just rated.

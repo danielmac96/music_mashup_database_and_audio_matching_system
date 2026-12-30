@@ -335,8 +335,10 @@ what the numbers cannot promise), measured harmony, bass clash, effort, the
   them first.
 
 - Keys: `↑↓` move · `←→` step pairings · space loop · `1–5` rate and move on ·
-  `⏎` expand · double-click Studio · `V`/`B` solo · `h` hide ·
-  `q w e r t y u` tag **why** (for 8 s after a rating). Rating the star you already set clears the judgement.
+  `⏎` expand · `O` or double-click Studio · `V`/`B` solo · `h` hide ·
+  `q w e r t y u` tag **why** (for 8 s after a rating). Rating the star you already set clears the judgement. `Tab` in the track table goes straight to the pairs.
+  A double-click opens the pair its first click landed on, even when that click
+  opened the card and moved it (`PairCard.watchSecondClick`).
 - **Tier chips** (Strong / Good / Maybe / Long-shot) come from the API's
   `confidence_tier`. **Filters** has two halves that never mix: *Loaded pairs*
   narrows what is fetched; *Library-wide* goes to SQL.
@@ -366,7 +368,7 @@ a note; **Open in Studio** is where the pair is shaped. Each card carries the
 **Why this pair** bar, read against the weights the live rows were scored
 with. Each side's filters and sort are kept between visits, like the Tracks
 view. Keys in the parts dock: `↑↓`, space, `1–5`, `[ ]` (next / previous, the
-loop following), `⏎`, `V`/`B` solo, esc. Reached also from Track
+loop following), `⏎`, `O` Studio, `V`/`B` solo, esc. Reached also from Track
 detail's per-section **Find beds ▸ / Find vocals ▸** and ⌘K. The mode and the
 selected part survive a trip to Studio.
 
@@ -450,7 +452,7 @@ sections, or hidden, is not suggested, nor is one still waiting for its stems.
 With fewer than six matches the list goes on with **close** ones, each missing
 exactly one thing, under a heading that says which. The cards, ratings, notes
 and player are the dock's. Keys: arrows move · space loop · `1–5` rate · `⏎`
-expand · `h` hide · double-click Studio. The brief is remembered per browser,
+expand · `h` hide · `O` or double-click Studio. The brief is remembered per browser,
 and the list survives a trip to Studio.
 
 ### Studio

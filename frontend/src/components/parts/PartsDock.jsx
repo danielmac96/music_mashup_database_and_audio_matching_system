@@ -73,6 +73,8 @@ export function PartsDock({ part, role, ratings, notes, player, onPlay, onOpenSt
       else if (e.key === "Enter" && focused) {
         e.preventDefault();
         setOpen((o) => { if (!o) track("expand", focused, { context: "parts" }); return !o; });
+      } else if ((e.key === "o" || e.key === "O") && focused) {
+        e.preventDefault(); openStudio(focused);
       } else if (/^[1-5]$/.test(e.key) && focused) {
         e.preventDefault(); ratings.rate(focused, Number(e.key), "parts");
       } else if (e.key === "Escape") { e.preventDefault(); onClear(); }
@@ -166,7 +168,7 @@ export function PartsDock({ part, role, ratings, notes, player, onPlay, onOpenSt
         </div>
       </div>
       <div className="pd-keys">
-        <span className="mono">↑↓ move · space loop · 1–5 rate · [ ] next / previous · ⏎ expand · V/B solo · esc close</span>
+        <span className="mono">↑↓ move · space loop · 1–5 rate · [ ] next / previous · ⏎ expand · O Studio · V/B solo · esc close</span>
       </div>
     </aside>
   );
