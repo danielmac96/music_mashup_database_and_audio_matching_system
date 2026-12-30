@@ -5,8 +5,6 @@ POST /api/learning/retrain             train now (a job; shadow-evaluated)
 POST /api/learning/rollback            the model active before this one (a job)
 POST /api/learning/activate/{id}       activate one model (a job; re-blends)
 POST /api/learning/deactivate          the rules alone (a job; re-blends)
-GET  /api/learning/weight-suggestion   section weights fitted to your verdicts
-POST /api/learning/weight-suggestion/apply   save them (never automatic)
 """
 from __future__ import annotations
 
@@ -58,38 +56,3 @@ def activate(model_id: int) -> dict:
 @router.post("/deactivate")
 def deactivate() -> dict:
     return _switch(None)
-
-
-def _suggestion() -> dict:
-    from config import current_section_weights
-    from database.models import get_conn, get_pair_feedback
-    from matcher.weight_fit import suggest
-    conn = get_conn()
-    try:
-        cands = [dict(r) for r in conn.execute(
-            """SELECT mc.* FROM mashup_candidates mc
-               WHERE mc.combo_type = 'vocal_over_instrumental'
-                 AND EXISTS (SELECT 1 FROM pair_feedback f
-                             WHERE f.vocal_song_id = mc.vocal_song_id
-                               AND f.inst_song_id = mc.inst_song_id)""").fetchall()]
-    finally:
-        conn.close()
-    return suggest(get_pair_feedback(), cands, current_section_weights())
-
-
-@router.get("/weight-suggestion")
-def weight_suggestion() -> dict:
-    return _suggestion()
-
-
-@router.post("/weight-suggestion/apply")
-def apply_weight_suggestion() -> dict:
-    """Save the suggested section weights — only on this explicit click. They
-    rank the library from the next Score library on."""
-    import config
-    sug = _suggestion()
-    if not sug.get("ready"):
-        raise HTTPException(status_code=409, detail=sug.get("reason") or "no suggestion yet")
-    config.save_settings({"section_weights": sug["proposed"]})
-    return {"applied": sug["proposed"], "previous": sug["current"],
-            "restart_required": False, "rescore_required": True}

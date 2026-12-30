@@ -591,7 +591,7 @@ EXPLORE_EVERY = 8
 # P2.1 only just added, so until a library has been re-analysed they would be
 # scoring on missing data — and flipping them on before the backfill would move
 # every ranking in an existing library for reasons the user cannot see. Raise
-# them (Settings → Tuning, or here) once "Re-analyse" reports nothing stale.
+# them (settings.json, or here) once "Re-analyse" reports nothing stale.
 #
 # These stay at zero as the SHIPPED default even after a backfill, because the
 # right values are a property of a library, not of the code — settings.json is

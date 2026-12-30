@@ -163,8 +163,8 @@ export function Sidebar({ route, onRoute, counts = {}, children,
             </span>
             {tuning && (
               <span className={`rail-tuning${tuning.loved >= tuning.need && tuning.rejected >= tuning.need ? " ready" : ""}`}
-                title={`The term report (⚙ Tuning) reads which scoring terms agree with your ears once it has ${tuning.need} pairs rated 4–5★ and ${tuning.need} rated 1–2★`}>
-                tuning ♥ {Math.min(tuning.loved, tuning.need)}/{tuning.need} ✗ {Math.min(tuning.rejected, tuning.need)}/{tuning.need}
+                title={`Settings → Learning names the scoring terms that agree with your ears once it has ${tuning.need} pairs rated 4–5★ and ${tuning.need} rated 1–2★`}>
+                learning ♥ {Math.min(tuning.loved, tuning.need)}/{tuning.need} ✗ {Math.min(tuning.rejected, tuning.need)}/{tuning.need}
               </span>
             )}
           </div>

@@ -29,11 +29,6 @@ const SCREENS = [
     const card = p.locator(".pair-card").first();
     if (await card.count()) { await card.click(); await p.waitForTimeout(400); }
   }],
-  ["tune-drawer", async (p) => {
-    await rail(p, "Library");
-    const b = p.getByRole("button", { name: /^Tune/ });
-    if (await b.count()) { await b.first().click(); await p.waitForTimeout(200); }
-  }],
   ["vocal-parts", async (p) => {
     await rail(p, "Library");
     await p.getByRole("button", { name: "Vocal parts" }).click();

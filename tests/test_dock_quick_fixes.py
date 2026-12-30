@@ -171,7 +171,7 @@ def test_the_match_width_is_shared_between_settings_and_the_dock():
     presets = _read("matchPresets.js")
     assert "export const MATCH_PRESETS" in presets and "localStorage" in presets
     assert "loadPresetIdx" in _read("hooks/useFreshness.js")
-    assert "savePresetIdx" in _read("components/TuningPanel.jsx")
+    assert "savePresetIdx" in _read("components/ScorePanel.jsx")
 
 
 def test_a_click_selects_and_the_scope_line_clears():

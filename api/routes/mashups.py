@@ -304,8 +304,8 @@ def _with_exploration(rows: list, offset: int, limit: int,
 
 def tune_base() -> dict:
     """The weights the stored totals were ranked with, and the learned
-    model's share α — what the dock's Tune drawer re-ranks from
-    (frontend/src/tune.js; readme §3). Match weights are the generic,
+    model's share α — what a card's "Why this pair" bar reads
+    (frontend/src/why.js; readme §3). Match weights are the generic,
     normalised set; the client applies the vocal path's timbre → collision
     move itself, as config._for_combo does."""
     from config import current_float, current_match_weights
@@ -648,7 +648,7 @@ def feedback_reason_vocabulary() -> dict:
 @router.get("/term-report")
 def term_report_route() -> dict:
     """Does each scored term agree with your ratings? (matcher/term_report.py)
-    Read-only evidence for the Tuning panel: AUC of loved vs rejected pairs,
+    Read-only evidence for the Learning readout: AUC of loved vs rejected pairs,
     Spearman against the stars, and each reason chip against the term it
     should move. Nothing is re-weighted here."""
     from config import current_float, current_match_weights, current_section_weights

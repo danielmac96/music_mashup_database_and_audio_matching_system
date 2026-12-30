@@ -133,9 +133,6 @@ export const api = {
   retrainNow: () => jsonFetch("/api/learning/retrain", { method: "POST" }),
   rollbackModel: () => jsonFetch("/api/learning/rollback", { method: "POST" }),
   rulesOnly: () => jsonFetch("/api/learning/deactivate", { method: "POST" }),
-  getWeightSuggestion: () => jsonFetch("/api/learning/weight-suggestion"),
-  applyWeightSuggestion: () =>
-    jsonFetch("/api/learning/weight-suggestion/apply", { method: "POST" }),
 
   // Why a judged pair got its star — keys of models.FEEDBACK_REASONS
   // (pairModel.VERDICT_REASONS). 404 when the pair is not rated.
@@ -460,7 +457,7 @@ export const api = {
   putLibraryView: (view) => jsonFetch("/api/prefs/library-view", {
     method: "PUT", body: JSON.stringify(view),
   }),
-  // The other modes' saved views: Parts filters and sorts, the Tune weights.
+  // The other modes' saved views: Parts filters and sorts.
   getModeViews: () => jsonFetch("/api/prefs/mode-views"),
   putModeView: (mode, view) => jsonFetch(`/api/prefs/mode-views/${mode}`, {
     method: "PUT", body: JSON.stringify(view ?? null),

@@ -22,10 +22,8 @@ def test_queue_shows_the_allin1_stage_and_its_pool():
     assert "allin1" in queue_eta.POOL_OF and "allin1" in queue_eta._STAGE_ORDER
 
 
-def test_tuning_offers_the_timing_knobs_and_no_engine_switch():
-    t = _read("components/TuningPanel.jsx")
-    for key in ("timing_tol_ms", "timing_weight"):
-        assert key in t, key
+def test_settings_offers_no_engine_switch():
+    t = _read("components/ScorePanel.jsx")
     for gone in ("separation_pipeline", "segmentation_engine", "stem_separator", "stem_mode"):
         assert gone not in t, gone
     b = _read("components/BulkReprocess.jsx")

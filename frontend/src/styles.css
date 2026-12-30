@@ -1248,16 +1248,6 @@ input, select { font-family: inherit; }
 
 /* ── Section lines (lyric cues) ──────────────────────────────────────────── */
 
-/* Settings → Tuning: what your ratings say about each scored term. */
-.term-table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
-.term-table th { text-align: left; color: var(--faint); font-weight: 600; padding: 2px 4px; }
-.term-table td { padding: 2px 4px; border-top: 1px solid var(--line); white-space: nowrap; }
-.term-table td.good { color: var(--ok); }
-.term-table td.bad { color: var(--fail); }
-.term-table tr.measured td:first-child { color: var(--link); }
-.term-table .term-verdict { color: var(--muted); white-space: normal; }
-.term-reasons { margin-top: 6px; font-size: 11px; color: var(--muted); display: grid; gap: 2px; }
-
 /* ========================================================================== *
  * Revamp primitives (components/ui/primitives.jsx)
  * ========================================================================== */
@@ -3173,8 +3163,6 @@ input, select { font-family: inherit; }
 .learn-trend-rule { stroke: var(--faint); stroke-width: 1; stroke-dasharray: 3 3; }
 .learn-dot { fill: var(--faint); }
 .learn-dot.on { fill: var(--accent); }
-.weight-suggestion .good { color: var(--ok); }
-.weight-suggestion .bad { color: var(--fail); }
 
 /* ── Library modes: Tracks | Vocal parts | Bed parts (3A) ─────────────── */
 .seg-toggle {
@@ -3222,22 +3210,6 @@ input, select { font-family: inherit; }
 .an-filterbtn:disabled { opacity: 0.45; cursor: default; }
 .cols-sheet .drawer-head { padding: 14px 16px 0; margin-bottom: 10px; }
 .cols-sheet .an-compare { flex: 1; min-height: 0; overflow: auto; padding: 0 16px 16px; }
-
-/* ── The dock's Tune drawer (3B) ───────────────────────────────────────── */
-.tune-drawer {
-  position: absolute; inset: 0 0 auto 0; z-index: 6; max-height: 100%; overflow: auto;
-  padding: 14px; display: flex; flex-direction: column; gap: 10px;
-  background: var(--raised); border-bottom: 1px solid var(--line-2); box-shadow: var(--shadow-pop);
-}
-.tune-row { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(100px, 1.4fr) 40px;
-  align-items: center; gap: 10px; }
-.tune-label { color: var(--fg-2); font-weight: 500; }
-.tune-row input[type="range"] { width: 100%; accent-color: var(--accent); }
-.tune-val { text-align: right; color: var(--fg); }
-.tune-match > summary { cursor: pointer; color: var(--fg-2); font-weight: 600; margin-bottom: 6px; }
-.tune-match { display: flex; flex-direction: column; gap: 8px; }
-.pd-tuned { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 14px;
-  background: var(--accent-bg); border-bottom: 1px solid var(--line-soft); color: var(--fg-2); }
 
 /* "Why this pair" (3B): what drove the rank, as one thin bar on every card. */
 .pc-whybar { display: flex; gap: 2px; height: 5px; margin: 7px 2px 1px; border-radius: var(--r-pill);

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PairCard } from "./PairCard";
-import { TuneDrawer } from "./pairs/TuneDrawer";
 import { JobBadge } from "./JobBadge";
 import {
   DOCK_FILTERS, ORDERS, activeFilterCount, loadedFilterCount, pairQuery, sideCount,
@@ -128,7 +127,6 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
   const listRef = useRef(null);
   const { width, onResize } = useDockWidth();
   const [open, setOpen] = useState(false);
-  const [tuneOpen, setTuneOpen] = useState(false);
   const [side, setSideTab] = useState("v");
   const [search, setSearch] = useState(filters.search);
   const [options, setOptions] = useState(null);
@@ -280,7 +278,7 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
         onNote={notes ? (n) => notes.save(c, n) : null}
         onCompare={onCompare ? () => onCompare(c) : null}
         onHide={() => (dock.isHidden(c) ? unhide(c) : hide(c))}
-        durationOf={durationOf} tuneBase={dock.tuneW || dock.tuneBase} />,
+        durationOf={durationOf} tuneBase={dock.tuneBase} />,
     );
   });
 
@@ -378,11 +376,6 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
               <option key={id} value={id} title={why}>{id === "score" ? "Sort: Easy first" : label}</option>
             ))}
           </select>
-          <button className={`pd-exportbtn${tuneOpen || dock.tuneW ? " on" : ""}`}
-            aria-expanded={tuneOpen} onClick={() => { setTuneOpen((o) => !o); setOpen(false); }}
-            title="Tune: weight sliders that re-rank the loaded pairs instantly; Apply to library re-scores">
-            {dock.tuneW ? "Tuned ▾" : "Tune ▾"}
-          </button>
           <button className={`pd-exportbtn${exportOpen ? " on" : ""}`}
             onClick={() => setExportOpen((o) => !o)}
             title="Export the top pairs under these filters: CSV or FL session folders">
@@ -473,16 +466,6 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
       )}
 
       <div className="pd-listwrap">
-        {tuneOpen && (
-          <TuneDrawer base={dock.tuneBase} value={dock.tuneW} onChange={dock.setTuneW}
-            onClose={() => setTuneOpen(false)} />
-        )}
-        {dock.tuneW && !tuneOpen && (
-          <div className="pd-tuned">
-            <span>Re-ranked by your tuned weights — not saved.</span>
-            <button className="ui-link" onClick={() => dock.setTuneW(null)}>Back to the server's order</button>
-          </div>
-        )}
         {open && (
           <div className="pd-filters">
             <div className="pd-fhead"><b>Pair filters</b>

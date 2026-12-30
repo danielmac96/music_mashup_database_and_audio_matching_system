@@ -7,7 +7,7 @@ import {
   tierOf,
 } from "./pairs/pairModel";
 import { compatColor, fmtTime } from "../theme";
-import { whyTerms } from "../tune";
+import { whyTerms } from "../why";
 
 // One pair, as a card — variant C of the revamp: each side on its own line with
 // its own genre, key and BPM in aligned columns, then a result line (match %,
@@ -87,7 +87,7 @@ function PairingSteps({ c, index, count, onStep }) {
 // the song-level match terms, the section fit, the vacated slot, the effort
 // discount and the learned model's adjustment (score_total − score_rule), from
 // the per-term values on the row and the weights the dock ranked with
-// (tune.whyTerms). It explains a rank; it never computes one.
+// (why.whyTerms). It explains a rank; it never computes one.
 const WHY_PARTS = [
   ["match", "match", "Song-level match terms: tempo, key / measured harmony, energy, room"],
   ["section", "section", "Section fit: label, length, voice, timing"],

@@ -12,7 +12,7 @@ import { TrackDetail } from "./components/TrackDetail";
 import { Discovery } from "./components/Discovery";
 import { MixStudio } from "./components/MixStudio";
 import { HelpPanel } from "./components/HelpPanel";
-import { TuningPanel } from "./components/TuningPanel";
+import { ScorePanel } from "./components/ScorePanel";
 import { LearningPanel } from "./components/LearningPanel";
 import { StoragePanel } from "./components/StoragePanel";
 import { BulkReprocess } from "./components/BulkReprocess";
@@ -652,7 +652,7 @@ export default function App() {
             </div>
 
             <div className="drawer-body">
-              <TuningPanel />
+              <ScorePanel />
             </div>
 
             <div className="drawer-section">

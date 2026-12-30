@@ -4,8 +4,7 @@ import { toast } from "../toast";
 import { keyOf, pairKey, REASON_KEYS, reasonsFor, SCORE_TERMS } from "../components/pairs/pairModel";
 import { TIERS } from "../theme";
 import { track, trackEach, trackShown } from "../events";
-import { tuneOrder, vocalPairsFirst } from "../tune";
-import { useModeView } from "./useModeView";
+import { vocalPairsFirst } from "../why";
 import { parseQuery } from "./useLibraryFilters";
 
 // The pair dock: what it shows, where the cursor is, and what the keyboard does.
@@ -223,7 +222,7 @@ export function usePairDock({ selectedTrackId, role = "vocal", ratings,
         if (cancelled) return;
         const got = d.candidates || [];
         setRows(got);
-        // The weights these totals were ranked with: the Tune drawer's base.
+        // The weights these totals were ranked with, for each card's Why bar.
         if (d.tune) setTuneBase(d.tune);
         // Implicit signal: the top of this fetch was put in front of the user.
         trackShown(got, "dock");
@@ -309,16 +308,9 @@ export function usePairDock({ selectedTrackId, role = "vocal", ratings,
   // Under the Score order the cards are grouped under tier headers: the tier
   // is the API's confidence_tier, so a measured close-call can sit a tier below
   // its percentile — grouping keeps the order inside each tier.
-  // The Tune drawer (readme §3): weights that re-rank the LOADED rows
-  // client-side with the server's own arithmetic (frontend/src/tune.js);
-  // null = off, the server's order. Tuned, the tier grouping steps aside.
+  // The weights the rows were ranked with (the listing's `tune`): the Why bar.
   const [tuneBase, setTuneBase] = useState(null);
-  const [tuneW, setTuneW] = useState(null);
-  // The tuned weights are kept between visits (useModeView) — still only an
-  // order over the loaded rows until "Apply to library".
-  useModeView("tune", tuneW ? { weights: tuneW } : null,
-    (v) => { if (v.weights && typeof v.weights === "object") setTuneW(v.weights); });
-  const grouped = order === "score" && !tuneW;
+  const grouped = order === "score";
   const visible = useMemo(() => {
     let out = tierOn.length ? filtered.filter((c) => tierOn.includes(c.confidence_tier)) : filtered;
     if (grouped) {
@@ -326,11 +318,10 @@ export function usePairDock({ selectedTrackId, role = "vocal", ratings,
         (TIER_INDEX[a[0].confidence_tier] ?? 9) - (TIER_INDEX[b[0].confidence_tier] ?? 9) || a[1] - b[1])
         .map(([c]) => c);
     }
-    if (tuneW && tuneBase) out = tuneOrder(out, tuneW, tuneBase, tuneBase.alpha);
-    // Scoped, vocal pairs lead whatever the tier grouping or Tune did (§9 item 6).
+    // Scoped, vocal pairs lead whatever the tier grouping did.
     if (selectedTrackId != null) out = vocalPairsFirst(out);
     return out;
-  }, [filtered, tierOn, grouped, tuneW, tuneBase, selectedTrackId]);
+  }, [filtered, tierOn, grouped, selectedTrackId]);
 
   // What the cards SHOW: each listed row swapped for the section pairing its
   // stepper is on. Filters, tier chips and grouping above run on the listed
@@ -603,6 +594,6 @@ export function usePairDock({ selectedTrackId, role = "vocal", ratings,
     play, move, openStudio, hide, unhide, rateAndAdvance, bindKeys, audio,
     reload, autoAdvance, setAutoAdvance,
     optionOf, stepOption,
-    tuneBase, tuneW, setTuneW,
+    tuneBase,
   };
 }

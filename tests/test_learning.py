@@ -389,43 +389,6 @@ def mashups_key(r):
             r.get("inst_section_idx"))
 
 
-# ── the personal weight fit ──────────────────────────────────────────────────
-
-def test_weight_suggestion_follows_the_verdicts_and_is_only_a_proposal():
-    import random
-    from matcher.weight_fit import suggest
-    rng = random.Random(1)
-    feedback, cands = [], []
-    for k in range(60):
-        good = k % 2 == 0
-        label = (0.9 if good else 0.2) + rng.uniform(-0.1, 0.1)
-        feedback.append({"vocal_song_id": k, "inst_song_id": 1000 + k,
-                         "vocal_section": None, "inst_section": None,
-                         "verdict": "love" if good else "no", "rating": 5 if good else 1})
-        cands.append({"combo_type": "vocal_over_instrumental", "vocal_song_id": k,
-                      "inst_song_id": 1000 + k, "vocal_section_idx": 0,
-                      "inst_section_idx": 0, "score_total": 0.7,
-                      "score_label": label, "score_duration": rng.random(),
-                      "score_voice": rng.random(), "score_phrase": None,
-                      "score_rhythm": None, "score_structure": None})
-    current = {"label": 0.2, "duration": 0.5, "voice": 0.3, "phrase": 0.0,
-               "rhythm": 0.0, "structure": 0.0}
-    out = suggest(feedback, cands, current)
-    assert out["ready"]
-    assert max(out["proposed"], key=out["proposed"].get) == "label"
-    assert sum(out["proposed"].values()) == pytest.approx(1.0, abs=1e-3)
-    assert all(v >= 0 for v in out["proposed"].values())
-    assert out["auc_proposed"] > out["auc_current"]
-    assert out["diff"]["label"] > 0
-    few = suggest(feedback[:6], cands[:6], current)
-    assert few["ready"] is False and "needs" in few["reason"]
-    # It never writes a setting: only the apply route does.
-    src = (ROOT / "matcher" / "weight_fit.py").read_text(encoding="utf-8")
-    assert "save_settings" not in src
-    route = (ROOT / "api" / "routes" / "learning.py").read_text(encoding="utf-8")
-    assert route.count("save_settings") == 1
-
-
 # ── features ─────────────────────────────────────────────────────────────────
 
 def test_the_feature_vector_only_grew_at_the_end():
@@ -467,7 +430,7 @@ def _src(*parts):
     return (ROOT / "frontend" / "src").joinpath(*parts).read_text(encoding="utf-8")
 
 
-def test_the_learning_readout_and_the_suggestion_are_wired():
+def test_the_learning_readout_is_wired():
     panel = _src("components", "LearningPanel.jsx")
     for call in ("api.getLearning", "api.retrainNow", "api.rollbackModel", "api.rulesOnly",
                  "api.getTermReport"):
@@ -475,14 +438,9 @@ def test_the_learning_readout_and_the_suggestion_are_wired():
     for field in ("st.alpha", "st.last_train", "st.labels", "st.history", "auc_strong"):
         assert field in panel, field
     assert "LearningPanel" in _src("App.jsx")
-    tuning = _src("components", "TuningPanel.jsx")
-    assert "Suggested from your ratings" in tuning
-    assert "api.getWeightSuggestion" in tuning and "api.applyWeightSuggestion" in tuning
-    for key in ("learn_k", "learn_alpha_max", "explore_every", "weak_w_build"):
-        assert f'key: "{key}"' in tuning, key
     api = _src("api.js")
     for path in ("/api/learning", "/api/learning/retrain", "/api/learning/rollback",
-                 "/api/learning/deactivate", "/api/learning/weight-suggestion"):
+                 "/api/learning/deactivate"):
         assert path in api, path
     css = _src("styles.css")
     for cls in (".learning-panel", ".learn-grid", ".pc-explore"):
