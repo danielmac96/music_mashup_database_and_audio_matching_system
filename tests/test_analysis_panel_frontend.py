@@ -32,13 +32,12 @@ def test_attribute_columns_are_keyed_by_id():
 
 def test_analysis_is_folded_into_the_library_and_queue():
     """Master plan 3A: the attribute catalogue is the Library's column/filter
-    picker, the status strip is in the Queue and Settings; the old route
-    redirects."""
+    picker, the status strip is in the Queue; the old route redirects."""
     nav, app = _read("shell/Sidebar.jsx"), _read("App.jsx")
     assert 'analysis: { route: "library", columns: true' in nav
     assert 'route === "analysis"' not in app
     assert "<AttributesPanel" in _read("components/LibraryScreen.jsx")
-    assert app.count("<AnalyzerStatus status={analyzer.status}") == 2
+    assert app.count("<AnalyzerStatus status={analyzer.status}") == 1
     assert "{analyzer}" in _read("components/QueueScreen.jsx")
 
 

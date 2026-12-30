@@ -64,18 +64,21 @@ export function StoragePanel() {
         {formatBytes(report.total_bytes)} for {report.tracks} track
         {report.tracks === 1 ? "" : "s"} — {formatBytes(report.per_track_bytes)} a track.
       </p>
-      <table className="storage-table">
-        <thead><tr><th>Kind</th><th>On disk</th><th>A track</th></tr></thead>
-        <tbody>
-          {LABELS.filter(([k]) => report.kinds?.[k]).map(([k, label]) => (
-            <tr key={k}>
-              <td>{label}</td>
-              <td className="num">{formatBytes(report.kinds[k].bytes)}</td>
-              <td className="num">{formatBytes(report.kinds[k].per_track)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <details className="help-more">
+        <summary>By kind</summary>
+        <table className="storage-table">
+          <thead><tr><th>Kind</th><th>On disk</th><th>A track</th></tr></thead>
+          <tbody>
+            {LABELS.filter(([k]) => report.kinds?.[k]).map(([k, label]) => (
+              <tr key={k}>
+                <td>{label}</td>
+                <td className="num">{formatBytes(report.kinds[k].bytes)}</td>
+                <td className="num">{formatBytes(report.kinds[k].per_track)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
       <label className="storage-toggle">
         <input type="checkbox" checked={keep} disabled={saving} onChange={toggle} />
         <span>Keep drums, bass and other after allin1</span>
