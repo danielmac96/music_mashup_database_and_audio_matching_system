@@ -461,7 +461,14 @@ and the list survives a trip to Studio.
 A multi-track DAW over any number of stems: SoundTouch worklet playback (tempo
 and pitch decoupled), canvas lanes, SYNC to the project BPM, undo/redo. A pair
 arrives aligned — bed stretched to the vocal, transposed by the card's shift,
-nudged by the stored offset, high-passed on a bass clash. **The newest pair you
+nudged by the stored offset, high-passed on a bass clash. **Both songs are laid
+in full**, with the suggested part highlighted and looping: slide a song under
+the highlight to try another moment, drag the highlight's edges on the ruler
+(or shift-drag a new one), press **L** to play the songs through and L again to
+loop the part. Clicking the ruler outside the highlight plays from there. A
+clip can still be trimmed by its edges, and **whole song** brings it back;
+**Append next** trims what is laid to its highlight so the next pair can follow.
+**The newest pair you
 open takes the timeline**; if the one before it was edited it goes to
 **Snapshots** first (the 10 latest, counted apart from your own 20), with **Go
 back to it** on the message. **Next pair** and **Append next** follow the list
@@ -946,9 +953,9 @@ end, the bed under it by the same alignment (`vocal_play_end`,
 `bed_play_end`; None = the sections' ends, for a row without a window). Every
 listing row carries `vocal_play_start`, `bed_play_start`, `play_lead` and the
 two ends; both docks' loops cut their clips from them,
-Studio trims its two lanes to them (the lane offsets — and so the nudge — are
-unchanged: a trim moves no audio), and the FL session starts and ends both
-files there, with bar 1 on the window's first downbeat. Clicking a bar in the
+Studio lays both songs whole at the placement and highlights and loops the
+overlap of the spans (no trim, so the rest of each song is a drag away), and
+the FL session starts and ends both files there, with bar 1 on the window's first downbeat. Clicking a bar in the
 overlay plays from that bar to the sections' ends.
 
 **The ghost-slot overlay** (`matcher/overlay.py`; Track detail, §3). For one
@@ -1604,8 +1611,11 @@ Contexts: `dock`, `track_detail`, `studio`, `parts` (Library → Parts),
   there too; a test checks every stored pairing's total comes back identical.
   Its caches are keyed by `_fingerprint` — a new input must be in it.
 - **One placement, played one way: `phrase_align.play_spans`.** The docks'
-  loop, Studio's lanes, the overlay and the FL session start
-  — and, with its phrase window, stop — a placed pairing's clips there. A
+  loop, Studio's highlight, the overlay and the FL session start
+  — and, with its phrase window, stop — a placed pairing's part there. In
+  Studio that is a highlight over two whole songs, never a trim
+  (`MixStudio.placementFor` → `loop`, `wholeSong`), and what loops under it is
+  sample for sample the span the other surfaces play. A
   window is a stretch of the placement (`best_window` takes the bed bar the
   placement puts under each vocal bar), never a second alignment; a new consumer reads the row's
   `vocal_play_start` / `bed_play_start`, never its own sum. A session treats a

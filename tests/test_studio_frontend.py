@@ -22,7 +22,7 @@ def test_a_trimmed_or_extended_clip_renders_as_it_plays():
         assert k in ENGINE, k
     # Phase 4: the clip builder is a pure module-level export (mixdownClip),
     # run under Node by the overlay round-trip test; clipFor is that function.
-    assert "const clipFor = mixdownClip;" in STUDIO
+    assert "const clipFor = (l) => mixdownClip(cutTo(l, loop));" in STUDIO
     clip = STUDIO[STUDIO.index("export function mixdownClip(l)"):][:1600]
     assert "...(trimmed ? { clip_start: cs, clip_end: ce } : {})" in clip
     assert "offset_sec: trimmed ? l.offsetSec + cs / (l.rate || 1) : l.offsetSec" in clip
