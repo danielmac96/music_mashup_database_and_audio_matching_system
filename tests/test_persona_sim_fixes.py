@@ -311,41 +311,6 @@ def test_dock_offers_keepers_key_and_section_filters():
     assert 'params.set("rated", rated)' in api_js and 'params.set("key_tolerance"' in api_js
 
 
-# ── 9. mixes: the documented pairs as the engine sees them ──────────────────
-
-def test_mix_detail_scores_and_ranks_documented_pairs(db_path):
-    c, m = _app(("mixes", "/api/mixes"))
-    ids = [m.upsert_song(f"S{n}", "A", f"https://sc/{n}", 200, "House",
-                         status="analysed", db_path=m.DB_PATH) for n in range(4)]
-    vocal = ids[0]
-    for n, bed in enumerate(ids[1:3]):
-        m.upsert_candidate(_side(vocal), _side(bed),
-                           {"total": 0.9 - n * 0.1, "bpm_score": 1.0, "key_score": 1.0,
-                            "energy_score": 0.5, "timbre_score": 0.5}, db_path=m.DB_PATH)
-    conn = m.get_conn(m.DB_PATH)
-    conn.execute("INSERT INTO mixes(title, source_url) VALUES('Vol', 'https://x/1')")
-    rows = [(0, 1, 0, ids[2]), (None, 2, 1, vocal), (1, 3, 0, ids[3]), (None, 4, 1, None)]
-    for entry, pos, ov, sid in rows:
-        conn.execute("INSERT INTO mix_tracks(mix_id, entry_index, position, is_overlay, title, song_id)"
-                     " VALUES(1, ?, ?, ?, ?, ?)", (entry, pos, ov, f"T{pos}", sid))
-    conn.execute("INSERT INTO mashup_pairs(mix_id, inst_mix_track_id, vocal_mix_track_id) VALUES(1, 1, 2)")
-    conn.execute("INSERT INTO mashup_pairs(mix_id, inst_mix_track_id, vocal_mix_track_id) VALUES(1, 3, 4)")
-    conn.commit(); conn.close()
-    pairs = c.get("/api/mixes/1").json()["pairs"]
-    assert pairs[0]["engine_state"] == "scored"
-    assert pairs[0]["engine_rank"] == 2 and pairs[0]["engine_field"] == 2
-    assert pairs[0]["engine"]["semitone_shift"] == 0, "playable in the shared player"
-    assert pairs[1]["engine"] is None and pairs[1]["engine_state"] == "not in library"
-
-
-def test_mixes_screen_can_play_open_and_find_similar():
-    mixes, app = _read("components/MixImporter.jsx"), _read("App.jsx")
-    assert "function DocumentedPairs" in mixes and "onFindSimilar(p.vocal_song_id)" in mixes
-    assert "<MixImporter player={player} onOpenStudio={pairToStudio}" in app
-
-
-# ── 8. Studio picker: ranked by fit, matcher-scored layers ─────────────────
-
 def test_studio_picker_ranks_by_fit_and_offers_scored_layers():
     studio = _read("components/MixStudio.jsx")
     assert "const fitOf" in studio and ".sort((x, y) => (x.fit?.cost" in studio

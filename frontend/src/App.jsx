@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { MixImporter } from "./components/MixImporter";
 import { LibraryScreen } from "./components/LibraryScreen";
 import { PartsView } from "./components/parts/PartsView";
 import { PartsDock } from "./components/parts/PartsDock";
@@ -17,7 +16,6 @@ import { DatabaseBrowser } from "./components/DatabaseBrowser";
 import { TuningPanel } from "./components/TuningPanel";
 import { LearningPanel } from "./components/LearningPanel";
 import { StoragePanel } from "./components/StoragePanel";
-import { MlPanel } from "./components/MlPanel";
 import { BulkReprocess } from "./components/BulkReprocess";
 import { SetupWizard } from "./components/SetupWizard";
 import { NAV_ITEMS, RETIRED_ROUTES, Sidebar, usePipelineReadout, useRailCollapsed } from "./shell/Sidebar";
@@ -67,7 +65,7 @@ const PREFETCH_STATUSES = new Set(["queued", "downloaded", "stemmed"]);
 // the Library screen has room for a permanent pair dock on the right, so
 // judging a pair and browsing the library stop being two places you switch
 // between. The order is still the order the work happens in — get tracks in,
-// tag the documented mixes, find pairs, build them.
+// find pairs, build them.
 
 function Toast() {
   const [msg, setMsg] = useState("");
@@ -519,13 +517,6 @@ export default function App() {
 
         {route === "styleguide" && STYLEGUIDE && <Styleguide />}
 
-        {route === "mixes" && (
-          <MixImporter player={player} onOpenStudio={pairToStudio}
-            onOpenTrack={(id) => { setSelectedTrackId(id); setRoute("track"); }}
-            onFindSimilar={(vocalId) => {
-              setSelectedTrackId(vocalId); setDockRole("vocal"); setRoute("library");
-            }} />
-        )}
         {/* The Library and its Track detail share one layout: the detail
             replaces the table while the pair dock stays. The Library stays
             mounted underneath (hidden) so esc lands back on the same filters,
@@ -687,20 +678,6 @@ export default function App() {
             </div>
             <div className="drawer-body">
               <StoragePanel />
-            </div>
-
-            <div className="drawer-section">
-              <h3>Train from the imported mixes</h3>
-              <span className="hint">
-                The <code>w/</code> overlay lines in every imported mix are
-                documented vocal-over-instrumental mashups. Once their tracks are
-                ingested and analysed, build a dataset and train a model that
-                scores new matches. It lives here rather than on Mixes because it
-                acts on the whole library, not on the set you are matching.
-              </span>
-            </div>
-            <div className="drawer-body">
-              <MlPanel />
             </div>
 
             <div className="drawer-section">

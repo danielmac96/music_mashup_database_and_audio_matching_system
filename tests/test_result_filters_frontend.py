@@ -62,7 +62,7 @@ def test_filters_reset_when_the_listing_changes():
 
 def test_the_filter_module_makes_no_network_call():
     """Scope is what is loaded. The browse layer shares one scraped client_id
-    with the frozen mixes resolver; spending its rate limit on a nicer sort is
+    with the frozen track resolver; spending its rate limit on a nicer sort is
     the trade this codebase refuses."""
     for rel in ("hooks/useResultFilters.js", "components/ResultFilters.jsx"):
         src = _read(rel)

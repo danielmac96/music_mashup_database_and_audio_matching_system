@@ -1,8 +1,5 @@
-"""Tests for mix auto-resolution: the pure search-ranking logic and the worker's
-'ID' skip rule. Network (yt-dlp search) is not exercised here — only the ranking
-that turns raw search results into the best playable link, which is where the
-correctness risk lives.
-"""
+"""How raw search hits are ranked into the best playable link
+(ingest/soundcloud._rank_search_entries). No network."""
 from pathlib import Path
 import sys
 
@@ -10,7 +7,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from ingest.soundcloud import _rank_search_entries  # noqa: E402
-from api.workers.mix_resolve_worker import _is_id_entry  # noqa: E402
 
 
 def _best_search_match(artist, title, entries):
@@ -60,13 +56,3 @@ def test_best_match_ranks_correct_title_above_noise():
 
 def test_best_match_empty_returns_none():
     assert _best_search_match("A", "B", []) is None
-
-
-def test_is_id_entry():
-    assert _is_id_entry("ID", "ID")
-    assert _is_id_entry("", "id")
-    # Nothing to search for at all — treated as an ID entry so it's skipped
-    # rather than sent to SoundCloud as an empty query.
-    assert _is_id_entry("", "")
-    assert not _is_id_entry("Kanye West", "Stronger")
-    assert not _is_id_entry("", "Some Real Title")

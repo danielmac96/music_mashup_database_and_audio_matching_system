@@ -74,7 +74,6 @@ const SCREENS = [
   }],
   ["discover", async (p) => { await rail(p, "Discover"); }],
   ["studio", async (p) => { await rail(p, "Studio"); }],
-  ["mixes", async (p) => { await rail(p, "Mixes"); }],
   ["queue", async (p) => { await rail(p, "Queue"); }],
   ["settings", async (p) => {
     await rail(p, "Library");

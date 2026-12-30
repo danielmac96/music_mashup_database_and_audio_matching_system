@@ -1,19 +1,16 @@
-"""matcher/model_scorer.py — train, load, and serve the learned pairwise scorer
-(Phase 5).
+"""matcher/model_scorer.py — load and serve the active learned model.
 
-Consumes a dataset built by matcher.features.build_dataset, fits a scikit-learn
-classifier on the FEATURE_NAMES columns, and saves a joblib bundle registered in
-the ``models`` table. At serve time matcher.match.score_all_pairs calls
-load_active_model() + model_score(); both degrade gracefully (return None / fall
-back to the heuristic) so a missing or broken model never breaks scoring.
+matcher/learning.py trains the models, saves each as a joblib bundle and
+registers it in the ``models`` table. load_active_model() + model_score() read
+the active one; both degrade gracefully (return None / fall back to the
+heuristic) so a missing or broken model never breaks scoring.
 
 The bundle dict shape (also what api/routes/mashups.scorer_status reads):
-    {estimator, feature_names, version, metrics, algo, dataset_id, name}
+    {estimator, feature_names, version, metrics, algo, name}
 where ``metrics`` carries ``roc_auc`` (the badge/AUC column).
 """
 from __future__ import annotations
 
-import json
 import logging
 import threading
 from pathlib import Path
@@ -21,155 +18,9 @@ from typing import Optional
 
 import numpy as np
 
-from config import MODELS_DIR
 from database.models import DB_PATH, get_conn
 
 log = logging.getLogger(__name__)
-
-_ALGOS = ("logreg", "gbm")
-
-# Two mashups lifted from the same Big Bootie set are not independent samples:
-# the DJ's taste, the era, the tempo range and often the key are shared. A
-# random split puts siblings on both sides of the fold and reports an AUC that
-# says "I recognise this mix", not "I can rank a pair". Grouping by mix is the
-# only honest split, and the same reasoning makes every user judgment one group.
-CV_SPLITS = 5
-
-
-def _build_estimator(algo: str):
-    """A fresh, unfitted estimator. logreg is scaled + class-balanced (robust on
-    small imbalanced sets); gbm is a gradient-boosted tree ensemble."""
-    from sklearn.linear_model import LogisticRegression
-    from sklearn.pipeline import Pipeline
-    from sklearn.preprocessing import StandardScaler
-
-    if algo == "gbm":
-        # HistGradientBoosting over the older GradientBoosting: it handles the
-        # NaN-free-but-sparse feature matrix faster and is what T2.4 asks for.
-        from sklearn.ensemble import HistGradientBoostingClassifier
-        return HistGradientBoostingClassifier(random_state=42)
-    return Pipeline([
-        ("scale", StandardScaler()),
-        ("clf", LogisticRegression(class_weight="balanced", max_iter=1000)),
-    ])
-
-
-def _metrics(estimator, X_test, y_test) -> dict:
-    """roc_auc / pr_auc / precision / recall / f1 on a held-out (or in-sample)
-    split. Single-class targets can't yield an AUC — those come back None."""
-    from sklearn.metrics import (
-        average_precision_score, f1_score, precision_score, recall_score,
-        roc_auc_score,
-    )
-    proba = estimator.predict_proba(X_test)[:, 1]
-    pred = (proba >= 0.5).astype(int)
-    out: dict = {
-        "n_eval": int(len(y_test)),
-        "precision": round(float(precision_score(y_test, pred, zero_division=0)), 4),
-        "recall": round(float(recall_score(y_test, pred, zero_division=0)), 4),
-        "f1": round(float(f1_score(y_test, pred, zero_division=0)), 4),
-    }
-    if len(set(y_test.tolist())) > 1:
-        out["roc_auc"] = round(float(roc_auc_score(y_test, proba)), 4)
-        out["pr_auc"] = round(float(average_precision_score(y_test, proba)), 4)
-    else:
-        out["roc_auc"] = None
-        out["pr_auc"] = None
-    return out
-
-
-def train(dataset_id: int, algo: str = "logreg", db_path: Path = DB_PATH) -> dict:
-    """Train a model on a built dataset, save it, and register it (inactive).
-
-    Raises ValueError for actionable states (unknown dataset, missing file,
-    too little data, single-class labels)."""
-    if algo not in _ALGOS:
-        raise ValueError(f"algo must be one of {_ALGOS}")
-
-    conn = get_conn(db_path)
-    try:
-        ds = conn.execute(
-            "SELECT id, name, version, file_path FROM datasets WHERE id=?",
-            (dataset_id,)).fetchone()
-        if not ds:
-            raise ValueError(f"dataset {dataset_id} not found")
-        path = Path(ds["file_path"])
-        if not path.exists():
-            raise ValueError(f"dataset file missing: {path}")
-
-        X, y, feature_names, groups = _load_dataset(path)
-
-        n_pos, n_neg = int((y == 1).sum()), int((y == 0).sum())
-        if n_pos < 1 or n_neg < 1:
-            raise ValueError(
-                f"dataset needs both classes to train (got {n_pos} pos / "
-                f"{n_neg} neg) — import more mixes or widen negatives.")
-        if len(y) < 8:
-            raise ValueError(
-                f"only {len(y)} examples — ingest more documented mixes before "
-                "training (need a handful of positives).")
-
-        # Held-out evaluation when both classes have room to spare; else
-        # evaluate in-sample (small-data regime) and flag it honestly.
-        in_sample = n_pos < 2 or n_neg < 2 or len(y) < 16
-        estimator = _build_estimator(algo)
-        if in_sample:
-            estimator.fit(X, y)
-            metrics = _metrics(estimator, X, y)
-            metrics["in_sample"] = True
-            metrics["cv"] = None
-        else:
-            metrics = _grouped_cv_metrics(algo, X, y, groups)
-            metrics["in_sample"] = False
-            # Refit on all data for the deployed artifact (more signal to serve).
-            estimator.fit(X, y)
-
-        # Calibrate so the displayed percentage is a real probability. Without
-        # this a "82%" is an arbitrary monotone score and the Min-match slider
-        # means nothing across models.
-        estimator = _calibrate(estimator, X, y, in_sample)
-
-        name = f"pairwise_{ds['name']}"
-        row = conn.execute(
-            "SELECT COALESCE(MAX(version), 0) + 1 AS v FROM models WHERE name=?",
-            (name,)).fetchone()
-        version = row["v"]
-        version_label = f"{name} v{version}"
-
-        MODELS_DIR.mkdir(parents=True, exist_ok=True)
-        bundle = {
-            "estimator": estimator,
-            "feature_names": feature_names,
-            "version": version_label,
-            "metrics": metrics,
-            "algo": algo,
-            "dataset_id": dataset_id,
-            "name": name,
-        }
-        import joblib
-        file_path = MODELS_DIR / f"{name}_v{version}.joblib"
-        joblib.dump(bundle, file_path)
-
-        cur = conn.execute(
-            """INSERT INTO models
-                   (name, version, dataset_id, algo, metrics_json,
-                    feature_names_json, file_path, active)
-               VALUES (?,?,?,?,?,?,?,0)""",
-            (name, version, dataset_id, algo, json.dumps(metrics),
-             json.dumps(feature_names), str(file_path)))
-        conn.commit()
-        model_id = cur.lastrowid
-        log.info("Trained %s (%s) roc_auc=%s on %d pos / %d neg → %s",
-                 version_label, algo, metrics.get("roc_auc"), n_pos, n_neg, file_path)
-        return {
-            "id": model_id, "name": name, "version": version,
-            "algo": algo, "dataset_id": dataset_id,
-            "metrics": metrics, "auc": metrics.get("roc_auc"),
-            "file_path": str(file_path), "active": False,
-        }
-    finally:
-        conn.close()
-
 
 # ── Serve ─────────────────────────────────────────────────────────────────────
 #
@@ -197,7 +48,7 @@ def _feature_names_match(bundle: dict) -> bool:
         return True
     log.warning(
         "Active model was trained on a different feature set — falling back to "
-        "the heuristic. Rebuild the dataset and retrain. missing=%s unexpected=%s",
+        "the heuristic. Retrain. missing=%s unexpected=%s",
         sorted(set(FEATURE_NAMES) - set(trained)),
         sorted(set(trained) - set(FEATURE_NAMES)))
     return False
@@ -272,80 +123,6 @@ def _coerce(val) -> float:
     return f if np.isfinite(f) else 0.0
 
 
-def _grouped_cv_metrics(algo: str, X, y, groups) -> dict:
-    """Cross-validated metrics, grouped so siblings never straddle a fold.
-
-    Falls back to a stratified split when there are too few groups to split on
-    — reported in the returned dict rather than silently, because "AUC 0.9 on
-    two groups" and "AUC 0.9 on seventeen" are very different claims.
-    """
-    import numpy as np
-    from sklearn.model_selection import GroupKFold, StratifiedKFold
-
-    n_groups = len(set(groups)) if groups else 0
-    use_groups = groups is not None and n_groups >= 2
-    n_splits = min(CV_SPLITS, n_groups if use_groups else 5,
-                   int(min((y == 1).sum(), (y == 0).sum())))
-    n_splits = max(2, n_splits)
-
-    if use_groups:
-        splitter = GroupKFold(n_splits=min(n_splits, n_groups))
-        split_iter = splitter.split(X, y, groups=np.asarray(groups))
-        scheme = f"GroupKFold({min(n_splits, n_groups)}) by mix"
-    else:
-        splitter = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
-        split_iter = splitter.split(X, y)
-        scheme = f"StratifiedKFold({n_splits}) — too few groups to split by mix"
-
-    folds = []
-    for tr, te in split_iter:
-        if len(set(y[te].tolist())) < 2 or len(set(y[tr].tolist())) < 2:
-            continue
-        est = _build_estimator(algo)
-        est.fit(X[tr], y[tr])
-        folds.append(_metrics(est, X[te], y[te]))
-
-    if not folds:
-        est = _build_estimator(algo)
-        est.fit(X, y)
-        out = _metrics(est, X, y)
-        out["cv"] = {"scheme": "none — no fold had both classes", "n_folds": 0,
-                     "n_groups": n_groups}
-        return out
-
-    def _mean(key):
-        vals = [f[key] for f in folds if f.get(key) is not None]
-        return round(float(sum(vals) / len(vals)), 4) if vals else None
-
-    return {
-        "n_eval": sum(f["n_eval"] for f in folds),
-        "precision": _mean("precision"), "recall": _mean("recall"),
-        "f1": _mean("f1"), "roc_auc": _mean("roc_auc"), "pr_auc": _mean("pr_auc"),
-        "cv": {"scheme": scheme, "n_folds": len(folds), "n_groups": n_groups},
-    }
-
-
-def _calibrate(estimator, X, y, in_sample: bool):
-    """Wrap the fitted estimator so predict_proba is a real probability.
-
-    A raw margin is monotone but arbitrary: "82%" from a logistic regression and
-    "82%" from a boosted tree mean different things, and the Min-match slider
-    has to mean the same thing across models. Skipped in the small-data regime,
-    where calibration would fit noise.
-    """
-    if in_sample:
-        return estimator
-    try:
-        from sklearn.calibration import CalibratedClassifierCV
-        calibrated = CalibratedClassifierCV(estimator, method="isotonic", cv=3)
-        calibrated.fit(X, y)
-        return calibrated
-    except Exception:  # noqa: BLE001
-        log.warning("calibration failed; serving the uncalibrated estimator",
-                    exc_info=True)
-        return estimator
-
-
 def feature_contributions(feats: dict, bundle: dict, top_n: int = 3) -> list:
     """The features pushing this pair up or down, for the row's "why".
 
@@ -385,38 +162,3 @@ def feature_contributions(feats: dict, bundle: dict, top_n: int = 3) -> list:
          "weight": round(float(abs(contrib[i])), 4)}
         for i in order if abs(contrib[i]) > 1e-9
     ]
-
-
-def _load_dataset(path: Path):
-    """(X, y, feature_names, groups) from a dataset artifact.
-
-    CSV is what build_dataset writes now (T2.5). .npz is still read so datasets
-    built before that keep training — a stored artifact is a record of what a
-    model was trained on, and silently refusing to load one would strand it.
-    """
-    import numpy as np
-
-    if path.suffix == ".npz":
-        data = np.load(path, allow_pickle=True)
-        return (np.asarray(data["X"], dtype=np.float64),
-                np.asarray(data["y"], dtype=np.int64),
-                [str(n) for n in data["feature_names"].tolist()],
-                ([str(g) for g in data["groups"].tolist()]
-                 if "groups" in data.files else None))
-
-    import csv
-    with open(path, newline="", encoding="utf-8") as fh:
-        rows = list(csv.reader(fh))
-    if len(rows) < 2:
-        raise ValueError(f"dataset {path.name} has no rows")
-    header = rows[0]
-    if header[-2:] != ["label", "group"]:
-        raise ValueError(f"dataset {path.name} is missing the label/group columns")
-    feature_names = header[:-2]
-    X, y, groups = [], [], []
-    for r in rows[1:]:
-        X.append([float(v) for v in r[:len(feature_names)]])
-        y.append(int(float(r[-2])))
-        groups.append(r[-1])
-    return (np.asarray(X, dtype=np.float64), np.asarray(y, dtype=np.int64),
-            feature_names, groups)

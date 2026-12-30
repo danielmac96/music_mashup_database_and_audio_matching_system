@@ -1,7 +1,7 @@
 """ingest/match_score.py — how well a search hit matches the track we wanted.
 
 Imported by ingest/soundcloud.py, ingest/soundcloud_api.py and (transitively)
-api/routes/mixes.py. The absolute numbers here gate which auto-links become
+api/workers/bulk_worker.py. The absolute numbers here gate which auto-links become
 training positives (config.AUTO_LINK_MIN_SCORE / AUTO_LINK_MIN_ARTIST), so a
 different curve means a different training set.
 

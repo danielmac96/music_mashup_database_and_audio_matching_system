@@ -216,11 +216,6 @@ def test_auto_advance_is_on_by_default_and_remembered():
     assert "dock.setAutoAdvance" in _read("components/PairDock.jsx")
 
 
-def test_settings_shows_one_learned_scorer_panel():
-    assert "MlPanel" not in _read("components/DatabaseBrowser.jsx")
-    assert _read("App.jsx").count("<MlPanel />") == 1
-
-
 def test_an_edit_refreshes_freshness_at_once():
     """The strip appeared only at the next 20 s poll after a BPM fix."""
     bus = _read("rescore.js")

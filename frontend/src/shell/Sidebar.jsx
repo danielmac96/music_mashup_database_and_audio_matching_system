@@ -13,22 +13,21 @@ import { api } from "../api";
 // At the bottom: the pipeline readout (opens the Queue), the scorer line, and
 // ⌘K / ◇ styleguide (dev builds) / ? help / ⚙ settings / «».
 
-// Five destinations, in the order the work happens (master plan 3A): get
-// music in (Library, Discover), build (Studio), the documented mixes, and the
-// pipeline. Segments became the Library's Parts mode and Analysis its column
+// Four destinations, in the order the work happens: get music in (Library,
+// Discover), build (Studio), and the pipeline. Segments became the Library's Parts mode and Analysis its column
 // picker, Track detail's Compare and the Queue's status strip;
 // RETIRED_ROUTES sends anything that still asks for them to the new home.
 const NAV = [
   ["library", "Library", "▤"],
   ["discovery", "Discover", "⌕"],
   ["studio", "Studio", "◫"],
-  ["mixes", "Mixes", "≡"],
   ["queue", "Queue", "⧗"],
 ];
 export const NAV_ITEMS = NAV;
 export const RETIRED_ROUTES = {
   segments: { route: "library", mode: "vocal", why: "Segments is now Library → Vocal parts / Bed parts" },
   analysis: { route: "library", columns: true, why: "Analysis is now Library → Columns ▾ and Track detail → Compare with…" },
+  mixes: { route: "library", why: "Mixes was removed; the songs you imported from mixes are in the Library" },
   sets: { route: "library", keepers: true, why: "Sets were removed; ★ Keepers holds your pairs" },
 };
 

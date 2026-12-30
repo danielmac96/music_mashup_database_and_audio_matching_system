@@ -235,7 +235,7 @@ def test_every_seed_failing_raises():
 def test_an_open_breaker_stops_the_run_rather_than_being_skipped():
     """SoundCloudUnavailable means we are already backing off. Treating it as a
     per-seed failure would turn one refusal into a request storm against the
-    client_id the frozen mixes resolver shares."""
+    client_id the frozen track resolver shares."""
     with pytest.raises(SoundCloudUnavailable):
         rec.recommend([seed(1), seed(2)], kinds=TRACKS_ONLY,
                       _get=server({"1": SoundCloudUnavailable("backing off"),

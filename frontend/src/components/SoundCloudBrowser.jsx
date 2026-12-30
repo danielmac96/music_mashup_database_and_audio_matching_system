@@ -15,7 +15,7 @@ import { fmtPlays } from "../theme";
 // into an artist or a set; shortlist into the Discover-wide shortlist.
 //
 // Search is on Enter, and paging is a button. Both layers share one scraped
-// client_id with the mixes auto-resolver, so search-as-you-type or infinite
+// client_id with the track resolver, so search-as-you-type or infinite
 // scroll would spend someone else's rate limit as well as ours.
 
 // What you are digging FOR. A mashup is built from acapellas and

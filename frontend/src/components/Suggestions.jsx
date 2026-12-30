@@ -119,7 +119,7 @@ export function Suggestions({ player, onStatus, onOpenLibrary, onNavigate, short
 
   // ▶ on a row plays through the app-wide player, which drives SoundCloud's own
   // embed widget. Nothing is fetched from api-v2 to do it, so the scraped
-  // client_id the frozen mixes resolver shares is untouched.
+  // client_id the frozen track resolver shares is untouched.
   const playRow = (row) => player?.toggle(scSource(row));
 
   // Switching group (tracks / artists / sets) or landing a new run is a new

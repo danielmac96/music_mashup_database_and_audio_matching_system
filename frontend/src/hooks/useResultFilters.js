@@ -6,7 +6,7 @@ import { yearOf } from "../theme";
  *
  * Scope is deliberately "what is currently loaded", not all of SoundCloud.
  * Pages arrive 20–50 at a time behind a Load more button, and the browse layer
- * shares one scraped client_id with the frozen mixes auto-resolver — spending
+ * shares one scraped client_id with the frozen track resolver — spending
  * that rate limit to make a sort look global is exactly the trade this codebase
  * refuses. So the bar says "showing 12 of 47 loaded" and means it, and Load more
  * appends into the active filter rather than clearing it.

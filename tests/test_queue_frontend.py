@@ -29,7 +29,7 @@ def test_queue_is_a_rail_destination_after_library():
     nav = SIDEBAR[SIDEBAR.index("const NAV = ["):]
     nav = nav[:nav.index("];")]
     # The rail of five (master plan 3A): the pipeline comes last.
-    ids = [x for x in ("library", "discovery", "studio", "mixes", "queue")]
+    ids = [x for x in ("library", "discovery", "studio", "queue")]
     assert [nav.index(f'"{i}"') for i in ids] == sorted(nav.index(f'"{i}"') for i in ids)
     assert 'route === "queue"' in APP
     assert "<QueueScreen" in APP

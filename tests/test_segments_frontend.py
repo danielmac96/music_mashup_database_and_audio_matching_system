@@ -39,7 +39,7 @@ def test_parts_are_a_library_mode_and_the_old_route_redirects():
     nav = SIDEBAR[SIDEBAR.index("const NAV = ["):]
     nav = nav[:nav.index("];")]
     ids = re.findall(r'\["(\w+)", "', nav)
-    assert ids == ["library", "discovery", "studio", "mixes", "queue"], ids
+    assert ids == ["library", "discovery", "studio", "queue"], ids
     lib = _read("components/LibraryScreen.jsx")
     assert '["tracks", "Tracks"], ["vocal", "Vocal parts"], ["bed", "Bed parts"]' in lib
     assert "<PartsView" in APP and "<PartsDock" in APP

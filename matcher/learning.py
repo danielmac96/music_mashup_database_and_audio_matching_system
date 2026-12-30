@@ -10,8 +10,8 @@ the rules:
     export) is good, a loop_play of `loop_positive_secs` or more is mildly
     good, a skip or a hide mildly bad, and being shown in the top five with
     nothing else done a very weak bad. A verdict on the same pairing
-    overrides every event about it. Documented mix pairs stay positives, as
-    they always were.
+    overrides every event about it. Pairs documented by mixes imported before
+    the Mixes screen was removed stay positives.
   * **The model.** `pair_features` (matcher/features.py, one function for
     train and serve) on each label's scored row → a HistGradientBoosting
     classifier with sample weights (a soft label y counts as y of a positive
@@ -954,7 +954,7 @@ def new_since_last_train(db_path=None) -> Dict[str, int]:
 
 # Jobs that mean the machine is busy with the pipeline or a library-wide run.
 _BUSY_KINDS = ("pipeline", "download", "separate", "analyze", "structure",
-               "bulk", "match", "mix_ingest", "learn")
+               "bulk", "match", "learn")
 
 
 def pipeline_idle() -> bool:

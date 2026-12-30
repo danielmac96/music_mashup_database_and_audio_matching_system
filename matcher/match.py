@@ -1070,7 +1070,7 @@ ALLIN1_BPM_MAX_DRIFT = 0.06
 def _full_by_song(full_rows, db_path=None) -> Dict[int, dict]:
     """{song_id: the song's full-mix feature row}, with the tempo refined to
     allin1's where it has one. The ONE builder of the map _with_full_bpm reads,
-    so the library run, build_dataset, score_pair and Segments' live ranking
+    so the library run, the learning loop, score_pair and Segments' live ranking
     cannot disagree about a track's tempo (readme §7).
 
     Why the refinement belongs here. A pair is placed and judged on SECTION bar

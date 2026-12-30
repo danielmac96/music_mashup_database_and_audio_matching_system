@@ -9,7 +9,7 @@ It plays here now, and HOW it plays is the load-bearing part. Measured against a
 live search, only 3 of 10 results expose a `progressive` mp3; the rest are HLS
 and most also carry DRM-encrypted variants. Resolving those ourselves would mean
 hls.js AND one extra api-v2 request per play against the scraped client_id that
-the FROZEN mixes resolver shares — the one rate limit this codebase refuses to
+the FROZEN track resolver shares — the one rate limit this codebase refuses to
 spend. SoundCloud's own widget costs zero api-v2 requests and plays everything.
 
 So the rule this file exists to enforce: **nothing under frontend/src may ever

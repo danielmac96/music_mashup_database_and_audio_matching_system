@@ -163,7 +163,7 @@ def test_a_track_allin1_never_cut_keeps_its_essentia_tempo(env):
 
 
 def test_every_scoring_path_builds_the_map_through_one_function():
-    """The library run, build_dataset, score_pair and Segments' live ranking
+    """The library run, the learning loop, score_pair and Segments' live ranking
     must all see the same tempo (readme §7) — so none of them may build the
     full-mix map with its own dict comprehension."""
     import ast

@@ -3301,8 +3301,7 @@ def remove_crate_items(crate_id: int, item_ids: Sequence[int],
 def reorder_crate(crate_id: int, item_ids: Sequence[int],
                   db_path: Path = DB_PATH) -> bool:
     """Rewrite positions to the given order. The id set must be exactly the
-    crate's items, each once — a partial list would silently drop tracks. Same
-    contract as /api/mixes/{id}/reorder, so the frontend reuses its handler."""
+    crate's items, each once — a partial list would silently drop tracks."""
     ids = [int(i) for i in item_ids]
     conn = get_conn(db_path)
     try:
