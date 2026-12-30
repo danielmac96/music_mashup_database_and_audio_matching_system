@@ -18,7 +18,7 @@ from database.models import (
     delete_pair_feedback, get_pair_feedback, hide_pair, include_track,
     list_hidden, unhide_pair,
     SECTION_TERM_ORDERS, upsert_pair_feedback, verdict_for_rating,
-    FEEDBACK_REASONS, set_pair_feedback_reasons,
+    FEEDBACK_REASONS, set_pair_feedback_reasons, clean_studio_mix,
 )
 
 from api import jobs
@@ -591,6 +591,8 @@ class PairVerdict(BaseModel):
     rating: Optional[int] = None
     vocal_section: Optional[int] = None
     inst_section: Optional[int] = None
+    # Studio's arrangement at the moment it was rated (models.clean_studio_mix).
+    mix: Optional[dict] = None
 
 
 class PairKey(BaseModel):
@@ -652,15 +654,17 @@ def save_feedback(body: PairVerdict) -> dict:
                             detail=f"verdict must be one of {sorted(VERDICTS)}")
     if body.rating is not None and not 1 <= body.rating <= 5:
         raise HTTPException(status_code=400, detail="rating must be 1-5")
+    # A malformed arrangement never costs the rating it came with.
+    mix = clean_studio_mix(body.mix) if body.rating is not None else None
     upsert_pair_feedback(
         body.vocal_song_id, body.inst_song_id, body.verdict,
         vocal_section=body.vocal_section, inst_section=body.inst_section,
-        rating=body.rating,
+        rating=body.rating, mix=mix,
     )
     verdict = body.verdict or verdict_for_rating(body.rating)
     return {"ok": True, "vocal_song_id": body.vocal_song_id,
             "inst_song_id": body.inst_song_id, "verdict": verdict,
-            "rating": body.rating}
+            "rating": body.rating, "mix_saved": mix is not None}
 
 
 @router.delete("/feedback")

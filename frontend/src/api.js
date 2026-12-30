@@ -115,12 +115,14 @@ export const api = {
   // either — the server derives the other, so the learned scorer keeps seeing
   // the verdict it trains on whichever control the judgement came from.
   savePairFeedback: ({ vocalSongId, instSongId, verdict = null, rating = null,
-                       vocalSection = null, instSection = null }) =>
+                       vocalSection = null, instSection = null, mix = null }) =>
     jsonFetch("/api/mashups/feedback", {
       method: "POST",
       body: JSON.stringify({
         vocal_song_id: vocalSongId, inst_song_id: instSongId, verdict, rating,
         vocal_section: vocalSection, inst_section: instSection,
+        // Studio only: how the mashup was set up when it was rated.
+        ...(mix ? { mix } : {}),
       }),
     }),
 

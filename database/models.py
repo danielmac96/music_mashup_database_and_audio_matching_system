@@ -980,6 +980,11 @@ def update_song_url(song_id: int, new_url: str, db_path: Path = DB_PATH,
            WHERE (vocal_song_id=? AND vocal_section IS NOT NULL)
               OR (inst_song_id=? AND inst_section IS NOT NULL)""",
         (song_id, song_id))
+    conn.execute(
+        """UPDATE studio_ratings SET sections_stale=1
+           WHERE (vocal_song_id=? AND vocal_section IS NOT NULL)
+              OR (inst_song_id=? AND inst_section IS NOT NULL)""",
+        (song_id, song_id))
     # source follows the link: a track pointed back at SoundCloud must stop
     # claiming the YouTube source a fallback once gave it.
     from ingest.sources import classify_url
@@ -1275,6 +1280,7 @@ def remap_feedback_sections(conn: sqlite3.Connection, song_id: int,
     if identical:
         return {"moved": 0, "flagged": 0, "kept": 0}
     mapping = section_index_map(old, new)
+    _remap_studio_ratings(conn, song_id, mapping, namespace)
 
     rows = conn.execute(
         """SELECT id, vocal_song_id, inst_song_id, vocal_section, inst_section,
@@ -1338,6 +1344,29 @@ def remap_feedback_sections(conn: sqlite3.Connection, song_id: int,
     flagged = sum(1 for p in plan if p[3])
     return {"moved": len(moving) if not collision else 0, "flagged": flagged,
             "kept": len(plan) - flagged - (len(moving) if not collision else 0)}
+
+
+def _remap_studio_ratings(conn: sqlite3.Connection, song_id: int,
+                          mapping: Dict[int, int], namespace: str) -> None:
+    """remap_feedback_sections' rule for the settings saved with a rating.
+    Append-only, so there is no key two rows could collide on: each row moves
+    with its sections or is flagged."""
+    for r in conn.execute(
+            "SELECT id, vocal_song_id, inst_song_id, vocal_section, inst_section "
+            "FROM studio_ratings WHERE sections_stale=0 AND (vocal_song_id=? OR inst_song_id=?)",
+            (song_id, song_id)).fetchall():
+        new, ok = {}, True
+        for song, col in (("vocal_song_id", "vocal_section"), ("inst_song_id", "inst_section")):
+            idx = r[col]
+            if r[song] == song_id and idx is not None and section_namespace(idx) == namespace:
+                idx = mapping.get(int(idx))
+                ok = ok and idx is not None
+            new[col] = idx
+        if ok:
+            conn.execute("UPDATE studio_ratings SET vocal_section=?, inst_section=? WHERE id=?",
+                         (new["vocal_section"], new["inst_section"], r["id"]))
+        else:
+            conn.execute("UPDATE studio_ratings SET sections_stale=1 WHERE id=?", (r["id"],))
 
 
 # The columns a section row is written with, after (song_id, section_index),
@@ -1866,6 +1895,7 @@ def upsert_pair_feedback(vocal_song_id: int, inst_song_id: int,
                          inst_section: Optional[int] = None,
                          features: Optional[Dict] = None,
                          rating: Optional[int] = None,
+                         mix: Optional[Dict] = None,
                          db_path: Path = DB_PATH) -> None:
     """Record (or correct) the user's verdict on one SECTION PAIR.
 
@@ -1880,7 +1910,11 @@ def upsert_pair_feedback(vocal_song_id: int, inst_song_id: int,
     Pass a `rating` (1-5), a `verdict`, or both. A rating alone derives its
     verdict, so the learned scorer keeps seeing the signal it trains on without
     knowing stars exist. A verdict alone leaves `rating` NULL rather than
-    inventing a star the user never picked; readers fill it in."""
+    inventing a star the user never picked; readers fill it in.
+
+    `mix` is the Studio arrangement a star was given to (clean_studio_mix). It
+    is appended to studio_ratings in the same transaction; nothing here or in
+    training reads it back (readme §5.14)."""
     if rating is not None:
         rating = int(rating)
         if not 1 <= rating <= 5:
@@ -1916,8 +1950,79 @@ def upsert_pair_feedback(vocal_song_id: int, inst_song_id: int,
          rating, json.dumps(features, ensure_ascii=False) if features else None,
          engine, pipeline),
     )
+    if mix is not None and rating is not None:
+        conn.execute(
+            """INSERT INTO studio_ratings(vocal_song_id, inst_song_id, vocal_section,
+                                          inst_section, rating, mix_json, engine)
+               VALUES (?,?,?,?,?,?,?)""",
+            (vocal_song_id, inst_song_id, vocal_section, inst_section, rating,
+             json.dumps(mix, ensure_ascii=False), engine))
     conn.commit()
     conn.close()
+
+
+# A lane's settings as Studio saves them, suggested and final alike. Stored and
+# learned from later, so like the verdicts a name is added, never changed.
+STUDIO_LANE_SETTINGS = (
+    "rate", "semitones", "offset_sec", "start_sec", "end_sec", "gain",
+    "eq_low", "eq_mid", "eq_high", "duck_db", "hp_hz", "lp_hz", "fade_in", "fade_out")
+STUDIO_TIMING = ("vocal_sec", "bed_sec_suggested", "bed_sec", "shift_sec", "shift_beats")
+STUDIO_MIX_MAX_LANES = 16
+
+
+def clean_studio_mix(mix) -> Optional[Dict]:
+    """The arrangement a rating was given to, as studio_ratings stores it, or
+    None when it is not one. Known fields only, numbers finite or None: an
+    unmeasured suggestion is NULL, never 0 (readme §7)."""
+    import math
+
+    def num(v):
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            return None
+        return round(float(v), 5)
+
+    def whole(v):
+        return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+    def settings(d):
+        return {k: num(d.get(k)) for k in STUDIO_LANE_SETTINGS} if isinstance(d, dict) else None
+
+    if not isinstance(mix, dict) or not isinstance(mix.get("lanes"), list):
+        return None
+    lanes = []
+    for lane in mix["lanes"][:STUDIO_MIX_MAX_LANES]:
+        if not isinstance(lane, dict) or whole(lane.get("song_id")) is None \
+                or not isinstance(lane.get("final"), dict):
+            return None
+        lanes.append({
+            "role": lane.get("role") if lane.get("role") in ("vocal", "bed", "layer") else "layer",
+            "song_id": lane["song_id"], "stem": str(lane.get("stem") or "")[:20],
+            "bpm": num(lane.get("bpm")), "muted": bool(lane.get("muted")),
+            "suggested": settings(lane.get("suggested")), "final": settings(lane["final"])})
+    if not lanes:
+        return None
+    timing = mix.get("timing")
+    armed = mix.get("suggested_sections")
+    return {
+        "v": 1, "project_bpm": num(mix.get("project_bpm")), "crossfade": num(mix.get("crossfade")),
+        "suggested_sections": {k: whole(armed.get(k)) for k in ("vocal", "bed")}
+        if isinstance(armed, dict) else None,
+        "timing": {k: num(timing.get(k)) for k in STUDIO_TIMING} if isinstance(timing, dict) else None,
+        "lanes": lanes}
+
+
+def get_studio_ratings(db_path: Path = DB_PATH, include_cleared: bool = False) -> List[Dict]:
+    """Every rating given in Studio with the settings it was given to, oldest
+    first, `mix` decoded. The newest row per pairing is the one that stands;
+    `cleared_at` marks those whose rating was taken back."""
+    conn = get_conn(db_path)
+    rows = [dict(r) for r in conn.execute(
+        "SELECT * FROM studio_ratings" + ("" if include_cleared else " WHERE cleared_at IS NULL")
+        + " ORDER BY id").fetchall()]
+    conn.close()
+    for r in rows:
+        r["mix"] = json.loads(r.pop("mix_json"))
+    return rows
 
 
 # What a judgement's snapshot keeps of the stored row it rated: the scores and
@@ -2019,6 +2124,16 @@ def delete_pair_feedback(vocal_song_id: int, inst_song_id: int,
               AND inst_song_id = ?
               AND COALESCE(vocal_section, -1) = COALESCE(?, -1)
               AND COALESCE(inst_section, -1) = COALESCE(?, -1)""",
+        (vocal_song_id, inst_song_id, vocal_section, inst_section),
+    )
+    # The settings saved with it stay, marked: a rating taken back teaches nothing.
+    conn.execute(
+        """UPDATE studio_ratings SET cleared_at = datetime('now')
+            WHERE vocal_song_id = ?
+              AND inst_song_id = ?
+              AND COALESCE(vocal_section, -1) = COALESCE(?, -1)
+              AND COALESCE(inst_section, -1) = COALESCE(?, -1)
+              AND cleared_at IS NULL""",
         (vocal_song_id, inst_song_id, vocal_section, inst_section),
     )
     conn.commit()

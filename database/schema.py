@@ -303,6 +303,29 @@ def _remove_sets(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE IF EXISTS sets")
 
 
+def _studio_ratings(conn: sqlite3.Connection) -> None:
+    """How a mashup was set up in Studio when it was rated (readme §5.14): one
+    row per rating, appended beside the pair_feedback row it was saved with and
+    never replacing one. `mix_json` is every lane's suggested and final
+    settings (models.clean_studio_mix). A new table only: nothing stored
+    before it is read or changed."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS studio_ratings (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        vocal_song_id   INTEGER NOT NULL,
+        inst_song_id    INTEGER NOT NULL,
+        vocal_section   INTEGER,
+        inst_section    INTEGER,
+        rating          INTEGER NOT NULL,
+        mix_json        TEXT NOT NULL,
+        engine          TEXT,
+        sections_stale  INTEGER NOT NULL DEFAULT 0,
+        cleared_at      TEXT,
+        created_at      TEXT DEFAULT (datetime('now'))
+    )""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_studio_ratings_pair "
+                 "ON studio_ratings(vocal_song_id, inst_song_id)")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(7, "baseline", _baseline),
     Migration(8, "pair_events", _pair_events),
@@ -310,6 +333,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(10, "learning_loop", _learning_loop),
     Migration(11, "remove_sets", _remove_sets),
     Migration(12, "window_spans_and_downbeat", _window_spans),
+    Migration(13, "studio_ratings", _studio_ratings),
 )
 
 SCHEMA_VERSION = MIGRATIONS[-1].version
