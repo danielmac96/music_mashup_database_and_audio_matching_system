@@ -4,6 +4,7 @@ the top pairs (rank among a track's partners when scoped, one-decimal
 percentile otherwise), and the transpose warning ranked against the library.
 """
 import importlib
+import re
 import sys
 from pathlib import Path
 
@@ -169,9 +170,14 @@ def test_a_scoped_dock_switches_role_with_counts():
     assert "scopeTrack={selectedTrack}" in _read("App.jsx")
 
 
-def test_term_sorts_are_a_named_menu():
+def test_the_sort_menu_offers_two_orders():
+    """Easy first and Drop-ins first, both the server's: the dock sends the
+    order and never sorts a page itself."""
     hook = _read("hooks/usePairDock.js")
-    assert "[t.order, t.name," in hook
+    orders = hook[hook.index("export const ORDERS = ["):]
+    orders = orders[:orders.index("\n];")]
+    assert re.findall(r'^  \["(\w+)", "', orders, re.M) == ["score", "dropin"]
+    assert hook.count("opts.order = order;") == 2 and "CLIENT_ORDER" not in hook
     dock = _read("components/PairDock.jsx")
     assert 'className={`pd-sort' in dock and "ORDERS.map(([id, label, why])" in dock
 

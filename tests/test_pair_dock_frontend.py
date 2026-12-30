@@ -56,7 +56,7 @@ def test_nothing_that_outlives_a_rescore_keys_on_candidate_id():
 
 def test_the_dock_renders_one_card_per_key():
     assert "keyOf(c)" in DOCK
-    assert "key={k}" in DOCK
+    assert "<PairCard key={pairKey(c)}" in DOCK
 
 
 def test_a_rating_carries_the_section_indexes():
@@ -214,30 +214,28 @@ def test_the_dock_scopes_to_the_selected_track_server_side():
 
 def test_hiding_a_pair_is_reachable_and_reversible():
     """Hiding is a display preference, not a verdict: it is suppressed by SQL
-    and never becomes training data. It is undone from the toast, from "Show
-    hidden" in the dock's filters, and in Settings."""
+    and never becomes training data. It is undone from the toast and in
+    Settings."""
     hook = DOCK_HOOK[DOCK_HOOK.index("const bindKeys"):]
     assert 'e.key === "h"' in hook
     assert "api.hidePair" in DOCK_HOOK and "api.unhidePair" in DOCK_HOOK
     assert 'label: "Undo", onClick: () => unhide(candidate)' in DOCK_HOOK
     assert "h hide" in DOCK, "the footer must advertise the key it binds"
-    assert '"showHidden", `Show hidden pairs' in DOCK
     tuning = _read("components/ScorePanel.jsx")
     assert "api.getHidden" in tuning
     assert "api.unhidePair" in tuning and "api.includeTrack" in tuning
 
 
 def test_loaded_pair_filters_never_refetch():
-    """The Filters overlay's loaded-pairs half (max stretch, transposed beds,
-    same genre, per-side genre / BPM / key, tier chips) narrows rows already
-    fetched — it is not in the fetch effect's dependencies."""
+    """The tier chips, a tempo range typed in the search and hiding narrow rows
+    already fetched — they are not in the fetch effect's dependencies."""
     fetch = DOCK_HOOK[DOCK_HOOK.index("  useEffect(() => {\n    let cancelled = false;"):]
     deps = fetch[fetch.index("}, ["):]
     deps = deps[:deps.index("]")]
-    for name in ("df", "tierOn", "hiddenKeys"):
+    for name in ("vocalBpm", "tierOn", "hiddenKeys"):
         assert name not in deps, name
     assert "export function applyLoadedFilters" in DOCK_HOOK
-    assert "applyLoadedFilters(out, df, hiddenKeys)" in DOCK_HOOK
+    assert "applyLoadedFilters(rows, vocalBpm, hiddenKeys)" in DOCK_HOOK
 
 
 def test_tier_chips_and_group_headers_read_the_api_tier():

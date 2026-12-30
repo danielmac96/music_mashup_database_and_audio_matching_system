@@ -1,3 +1,4 @@
+import { EXPORTS_ON } from "../features";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { track } from "../events";
@@ -2052,6 +2053,7 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
         )}
         <span className="grow" />
         <button className="ui-btn" onClick={() => { setPicker(true); setPickerSearch(""); }}>＋ Add</button>
+        {EXPORTS_ON && (<>
         <span className="st-renderwrap">
           <button className="btn-primary" aria-expanded={renderOpen} onClick={() => setRenderOpen((v) => !v)}
             disabled={lanes.length === 0}>Render ▾</button>
@@ -2109,6 +2111,7 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
           ? <a key={j.jobId} className="ui-link" href={api.mixdownAudioUrl(j.token)} target="_blank" rel="noreferrer">↓ {j.label}</a>
           : <JobBadge key={j.jobId} jobId={j.jobId} onComplete={(job) => setStemJobs((all) => all.map((x) => (
               x.jobId === j.jobId ? { ...x, token: job.status === "completed" ? job.id : null } : x)))} />))}
+        </>)}
       </header>
 
       {error && <div className="error-text st-pad">{error}</div>}

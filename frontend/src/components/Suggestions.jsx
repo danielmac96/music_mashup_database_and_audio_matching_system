@@ -7,6 +7,7 @@ import { ScHeader, PlaylistRow, TrackRow, UserRow, rowKey, scSource,
 import { useCrateMembership } from "../hooks/useCrateMembership";
 import { useResultFilters } from "../hooks/useResultFilters";
 import { ResultFilters } from "./ResultFilters";
+import { KeyChip } from "./KeyChip";
 
 // "More like the records I already like." The browser's ↔ similar asks that of
 // one upload you happened to be looking at; this asks it of tracks YOU chose —
@@ -16,6 +17,9 @@ import { ResultFilters } from "./ResultFilters";
 // library is nobody's taste, and aiming a run at five records you are actually
 // in the mood for is the difference between a useful list and a genre summary.
 //
+// "Library gaps" is the fourth way in: no seeds and no run, just which of your
+// tracks are short of partners, each group with the search that would fill it.
+//
 // Ticking a result puts it on Discover's shortlist (the right-hand column),
 // shared with Find tracks — importing and crate-adding happen there.
 
@@ -23,6 +27,7 @@ const SOURCES = [
   ["library", "My tracks"],
   ["crate", "A crate"],
   ["link", "A link"],
+  ["gaps", "Library gaps"],
 ];
 
 const GROUPS = [
@@ -31,9 +36,10 @@ const GROUPS = [
   ["playlists", "Sets"],
 ];
 
-export function Suggestions({ player, onStatus, onOpenLibrary, onNavigate, shortlist,
+export function Suggestions({ player, onStatus, onOpenLibrary, onNavigate, onSearch, shortlist,
                               crateRefresh = 0 }) {
   const [source, setSource] = useState("library");
+  const gapsOn = source === "gaps";
   const [seeds, setSeeds] = useState([]);
   const [filter, setFilter] = useState("");
   const [picked, setPicked] = useState(() => new Set());
@@ -140,7 +146,7 @@ export function Suggestions({ player, onStatus, onOpenLibrary, onNavigate, short
   return (
     <main className="disc-main sugg">
       <div className="sugg-seedbox">
-        <div className="d-seg" role="group" aria-label="Seed from">
+        <div className="d-seg" role="group" aria-label="Suggest from">
           {SOURCES.map(([id, label]) => (
             <button key={id} className={source === id ? "on" : ""} aria-pressed={source === id}
               onClick={() => setSource(id)}>{label}</button>
@@ -207,6 +213,12 @@ export function Suggestions({ player, onStatus, onOpenLibrary, onNavigate, short
           </>
         )}
 
+        {gapsOn ? (
+          <span className="muted small">
+            Tracks with two partners or fewer on the other side. These are the gaps
+            a “◎ fills N gaps” result counts.
+          </span>
+        ) : (
         <div className="sugg-seedbar">
           <span className="mono muted small">
             {source === "library" && `${picked.size} seed${picked.size === 1 ? "" : "s"} picked`}
@@ -219,6 +231,7 @@ export function Suggestions({ player, onStatus, onOpenLibrary, onNavigate, short
             {running ? (job?.message || "Working…") : "Find suggestions"}
           </button>
         </div>
+        )}
         {running && (
           <div className="sugg-progress">
             <div className="bar"><i style={{ width: `${Math.round((job?.progress || 0) * 100)}%` }} /></div>
@@ -230,9 +243,11 @@ export function Suggestions({ player, onStatus, onOpenLibrary, onNavigate, short
         )}
       </div>
 
-      {error && <div className="error-text disc-pad">{error}</div>}
+      {gapsOn && <Gaps onSearch={onSearch} />}
 
-      {result && (
+      {!gapsOn && error && <div className="error-text disc-pad">{error}</div>}
+
+      {!gapsOn && result && (
         <>
           <div className="disc-bar">
             <div className="d-seg" role="group" aria-label="Result type">
@@ -315,5 +330,64 @@ export function Suggestions({ player, onStatus, onOpenLibrary, onNavigate, short
         </>
       )}
     </main>
+  );
+}
+
+// Where digging pays: groups of vocals the matcher found few beds for (and
+// beds with few vocals), by tempo band and key, each with the search that
+// would fill it.
+function Gaps({ onSearch }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    api.discoveryGaps().then(setData).catch((e) => setError(e.message));
+  }, []);
+  const need = (g) => (g.need === "bed"
+    ? { word: "beds", role: "instrumental", what: "vocal", tone: "vox" }
+    : { word: "vocals", role: "acapella", what: "bed", tone: "bed" });
+  return (
+    <div className="disc-list gaps">
+      {error && <div className="error-text">{error}</div>}
+      {!data && !error && <div className="disc-empty muted">Reading the library…</div>}
+      {data && !data.groups.length && (
+        <div className="disc-empty">
+          <b>No gaps.</b>
+          <span className="muted">Every analysed vocal has more than {data.max_partners} scored
+            beds and every bed more than {data.max_partners} vocals.</span>
+        </div>
+      )}
+      {data?.groups.map((g) => {
+        const n = need(g);
+        return (
+          <section key={`${g.need}${g.bpm_lo}`} className={`gap-card ${n.tone}`}>
+            <div className="gap-head">
+              <span className={`gap-need mono ${n.tone}`}>NEEDS {n.word.toUpperCase()}</span>
+              <b className="mono">{g.bpm_lo}–{g.bpm_hi} BPM</b>
+              <span className="gap-keys">
+                {g.keys.map((k) => <KeyChip key={k} camelot={k} />)}
+              </span>
+              <span className="muted small">
+                {g.count} {n.what}{g.count === 1 ? "" : "s"} with ≤{data.max_partners} partners
+              </span>
+              <span className="grow" />
+              <button className="ui-btn gap-search" onClick={() => onSearch(g.query, n.role)}
+                title={`Search SoundCloud for “${g.query}”`}>
+                ⌕ {g.query}
+              </button>
+            </div>
+            <div className="gap-tracks">
+              {g.tracks.slice(0, 8).map((t) => (
+                <span key={t.song_id} className="gap-track" title={`${t.partners} scored partner(s)`}>
+                  <span className="t">{t.title}</span>
+                  <span className="muted"> · {t.artist}</span>
+                  <span className="mono muted"> · {Math.round(t.bpm)} {t.camelot || ""}</span>
+                </span>
+              ))}
+              {g.tracks.length > 8 && <span className="muted small">+{g.tracks.length - 8} more</span>}
+            </div>
+          </section>
+        );
+      })}
+    </div>
   );
 }

@@ -15,7 +15,7 @@ import { camelotColor } from "../theme";
 // live. Nothing here recomputes anything.
 //
 // AnalyzerStatus — can Essentia and allin1 run here, are the models in place,
-// is the cache on (GET /api/analysis/status). Shown in the Queue and Settings.
+// is the cache on (GET /api/analysis/status). Shown in the Queue.
 
 const BINS = 24;
 const pct = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(q * (sorted.length - 1))))];
