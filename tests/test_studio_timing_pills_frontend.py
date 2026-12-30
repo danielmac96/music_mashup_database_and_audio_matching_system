@@ -124,10 +124,16 @@ def test_verdicts_are_keyed_on_the_section_pair():
     destroy the earlier verdict."""
     src = _read(STUDIO)
     assert "savePairFeedback" in src
-    call = src[src.index("api.savePairFeedback"):]
-    call = call[:call.index("});")]
-    assert "vocalSection: opt.vocal_section_idx" in call
-    assert "instSection: opt.inst_section_idx" in call
+    ids = src[src.index("const ids = {"):]
+    ids = ids[:ids.index("};")]
+    assert "vocalSection: target.vocalSection" in ids
+    assert "instSection: target.instSection" in ids
+    assert "api.savePairFeedback({ ...ids," in src and "api.clearPairFeedback(ids)" in src
+    # The sections are the ones heard, the armed timing's when nothing says.
+    target = src[src.index("const rateTarget = "):]
+    target = target[:target.index("const rateMix")]
+    assert "activeOption?.vocal_section_idx" in target and "vocalSection: v.idx" in target
+    assert "activeOption?.inst_section_idx" in target and "instSection: b.idx" in target
 
 
 def test_the_pair_lanes_are_resolved_by_song_id():

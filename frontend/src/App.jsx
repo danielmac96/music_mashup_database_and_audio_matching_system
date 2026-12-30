@@ -612,6 +612,7 @@ export default function App() {
             onNextPair={dock.rows.length > 1 ? () => nextPair(false) : null}
             onAppendNext={dock.rows.length > 1 ? () => nextPair(true) : null}
             notes={notes}
+            onRated={ratings.refresh}
           />
         )}
 

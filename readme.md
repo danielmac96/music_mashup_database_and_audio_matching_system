@@ -463,6 +463,14 @@ pitch, offset, gain, a three-band EQ, a duck under the vocal, fades and cuts,
 with grey ticks at the suggestion. **Render ▾** exports a WAV mastered to −14
 LUFS / −1 dBTP, stems per lane, or an **FL Studio session**.
 
+**Rate this mashup** (the panel's stars) judges what the loop plays, set up as
+it is now: the row names the two sections, so a vocal slid onto another
+section is rated as that pairing. It is the pair list's own rating, and every
+lane's tempo, pitch, timing, section, volume and EQ are saved with it (§5.14).
+The star already set takes the rating back, unless the mix has changed since:
+then it saves the new settings. A mashup built by hand is rated the same way,
+once one song's vocal is looped over another's bed.
+
 ### ⚙ Settings drawer
 
 **What can run here** (the analyser status), **↻ Score library** (with a
@@ -1296,6 +1304,32 @@ Contexts: `dock`, `track_detail`, `studio`, `parts` (Library → Parts),
 - The dock's FL batch logs the loaded top
   N — the server picks the same N from the same query.
 
+### 5.14 Studio ratings
+
+A star given in Studio is an ordinary judgement (`pair_feedback`, §7). How the
+mashup was set up is **collected beside it and read by nothing yet**: no score,
+order or training label uses it. `POST /api/mashups/feedback` takes an optional
+`mix` with a `rating`; both are written in one transaction, a malformed `mix`
+never costs the rating, and the answer's `mix_saved` says which happened.
+
+`studio_ratings` holds one row per rating, appended, with `mix_json` (`v` 1,
+cleaned by `models.clean_studio_mix`, built by `frontend/src/studioMix.js`,
+read by `models.get_studio_ratings`):
+
+- `lanes[]`: `role` (`vocal`, `bed`, `layer`), `song_id`, `stem`, `bpm`,
+  `muted`, and `suggested` and `final` with the same keys: `rate`,
+  `semitones`, `offset_sec`, `start_sec` / `end_sec` (the song seconds heard
+  inside the loop), `gain`, `eq_low` / `eq_mid` / `eq_high` (dB), `duck_db`,
+  `hp_hz`, `lp_hz`, `fade_in`, `fade_out`. A lane nobody suggested has
+  `suggested: null`.
+- `timing`: the bed's song second under one vocal second, as suggested and as
+  rated (`vocal_sec`, `bed_sec_suggested`, `bed_sec`), and the difference as
+  `shift_sec` and `shift_beats`: a few ms is a nudge, four beats another bar.
+- `suggested_sections` (the armed timing's two), `project_bpm`, `crossfade`.
+
+Taking a rating back stamps `cleared_at` on that pairing's rows; a re-cut moves
+their section indexes, or flags `sections_stale`, by the judgements' own rule.
+
 ---
 
 ## 6. Repo map and data model
@@ -1319,7 +1353,7 @@ Contexts: `dock`, `track_detail`, `studio`, `parts` (Library → Parts),
 | `analysis/` | `essentia_groups.py` (the analyser), `ml_models.py` (EffNet heads), `project.py` (payloads → `features`), `allin1_runner.py`, `structure.py` (the cut and per-section measurements), `phrases.py`, `hooks.py`, `quality.py`, `vocals.py`, `analyze.py` (shared tempo/key helpers), `decode.py`, `frames.py`, `registry.py` + `cache.py` (feature groups), `timeseries.py` (sidecars), `attributes.py`, `compare.py`, `threads.py` |
 | `matcher/` | `match.py`, `sections.py`, `section_score.py`, `patterns.py`, `harmony.py`, `alignment.py`, `phrase_align.py`, `effort.py`, `recipe.py`, `plan.py`, `compat.py`, `dedup.py`, `features.py`, `model_scorer.py`, `learning.py` (labels, ranker, blend, shadow gate, tick), `term_report.py`, `segment_match.py`, `overlay.py` (the ghost-slot overlay: every landing of a placement, priced) |
 | `render/` | `dsp.py`, `master.py`, `mixdown.py`, `session.py`, `exports.py` |
-| `frontend/src/` | `App.jsx`; `shell/` (`Sidebar` — the rail and `RETIRED_ROUTES`); `components/` (screens; `parts/` — the Library's Parts mode and its dock; `segments/` — the parts table and its filters; `AnalysisPanels.jsx` — the attribute picker, the analyser status; `pairs/pairModel.js`; `ui/primitives.jsx`); `hooks/`; `engine/` (`MashupEngine`, decode, grid); `api.js`, `events.js` (the pair-event buffer), `why.js` (the Why bar), `theme.js`, `attributes.js`; `public/soundtouch-processor.js` |
+| `frontend/src/` | `App.jsx`; `shell/` (`Sidebar` — the rail and `RETIRED_ROUTES`); `components/` (screens; `parts/` — the Library's Parts mode and its dock; `segments/` — the parts table and its filters; `AnalysisPanels.jsx` — the attribute picker, the analyser status; `pairs/pairModel.js`; `ui/primitives.jsx`); `hooks/`; `engine/` (`MashupEngine`, decode, grid); `api.js`, `events.js` (the pair-event buffer), `why.js` (the Why bar), `studioMix.js` (what a Studio rating saves), `theme.js`, `attributes.js`; `public/soundtouch-processor.js` |
 | `scripts/` | `bench_one_pass.py` (one pass over a folder, per stage, and the once-per-track check), `bench_allin1_models.py` (ensemble vs a fold), `bench_demucs_device.py` (stem separation on the GPU against the CPU, on one song), `db_report.py` (what the database holds, read-only), `ingest_urls.py` (a library from a list of links), `fetch_essentia_models.py`, `synth_library.py` (a seeded synthetic library with planted drop-in pairs, no audio), `bench_scale.py` (scoring, listing and API cost at 2k / 5k / 10k tracks), `sim_learning.py` (a synthetic listener judging through the dock while the learning loop retrains: NDCG@10 against the rules), `bench_overlay.py` (the overlay's payload cached and uncached, and planted phrase starts against the originals), `sim_import.py` (a batch import replayed on measured stage times: time to the first Drop-in pair, arrival order against partner-aware), `timing_gate_share.py` (the share of section pairings passing the timing gate at 25 / 40 / 60 ms, and stored phrase starts against hand marks; read-only), `storage_report.py` (disk per kind and per track, measured, and projected to another size), `dedup_report.py` (how the EffNet duplicate check splits a library; read-only) |
 | `tests/` | pytest suite, including frontend contract tests that read the JSX/CSS; `essentia_fake.py`; `ui/` — Playwright scripts run under Node: `ui_check.cjs` (no truncated text, and the screenshots), `library_perf.cjs` (first rows, filter, sort, scroll), `overlay_perf.cjs` (the overlay's draw time while dragging, and space-to-sound) |
 
@@ -1351,6 +1385,8 @@ Contexts: `dock`, `track_detail`, `studio`, `parts` (Library → Parts),
 - `pair_feedback` (verdict, stars, section indexes, `reasons_json`,
   `sections_stale`, engine, feature snapshot) · `pair_hidden` ·
   `track_excluded` · `pair_notes` · `section_lines`.
+- `studio_ratings` (migration 13): the four ids, `rating`, `mix_json`, `engine`,
+  `sections_stale`, `cleared_at` — §5.14.
 - `pair_events` (the four ids, `event`, `value`, `context`, `scorer_version`,
   `rank_shown`, `created_at`) and `pair_event_summary` (old events folded per
   pair, event and context) — §5.13.
@@ -1451,6 +1487,12 @@ Contexts: `dock`, `track_detail`, `studio`, `parts` (Library → Parts),
   **Do not repoint training at `rating`**, and never rename a verdict or a
   reason key (`models.FEEDBACK_REASONS` ≡ `pairModel.VERDICT_REASONS`).
   Ratings record their engine and pipeline; no caller passes either.
+- **A Studio rating's settings are append-only** (§5.14): `studio_ratings` rows
+  are written in the judgement's own transaction, marked when it is taken back
+  and moved with it on a re-cut, never edited or deleted. Their names are
+  stored, so add to `models.STUDIO_LANE_SETTINGS`, never rename one
+  (`studioMix.js` is pinned to it), and nothing in `matcher/` reads them until
+  the owner says so.
 - **`origin_url` / `origin_duration_secs` are write-once** (only
   `set_song_origin` rewrites them); the substitute check reads
   `origin_duration_secs`, never `duration_secs`.

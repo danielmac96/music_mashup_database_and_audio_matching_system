@@ -13,6 +13,7 @@ import { downbeatsOf, isDownbeat, phaseForDownbeatAt } from "../engine/grid";
 import { usePlan } from "../hooks/usePlan";
 import { BASS_CLASH_ADVICE, harmonyOf, nudgeText } from "./pairs/pairModel";
 import { startDownload } from "../download";
+import { handBuiltPair, heardOf, mixSettings, sectionHeard } from "../studioMix";
 import { notifyPairsInputChanged } from "../rescore";
 import { cssVar, fmtTime, keyRel, parseCamelot } from "../theme";
 import { toast } from "../toast";
@@ -449,14 +450,8 @@ function snapEdgeToGrid(t, lane, projectBpm, snapMode, pps) {
   return { t: best, snapped: true };
 }
 
-// The three verdicts pair_feedback accepts, with the mark shown on a pill.
-// Same vocabulary as the ranked list's keyboard triage, so a "no" means the
-// same thing on both screens.
-const VERDICTS = [
-  ["love", "✓", "This overlay works"],
-  ["ok", "~", "Usable, not exciting"],
-  ["no", "✗", "This overlay does not work"],
-];
+// The mark a judged timing's pill shows: the verdict its star implies, in the
+// pair list's words.
 const VERDICT_MARK = { love: "✓", ok: "~", no: "✗" };
 
 // ── timing options (the pills) ────────────────────────────────────────────────
@@ -553,7 +548,7 @@ const MIXDOWN_LUFS = -14;
 
 export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
                            onAppendNext = null,
-                           notes = null }) {
+                           notes = null, onRated = null }) {
   const [tracks, setTracks] = useState([]);
   const [lanes, setLanes] = useState([]);
   const [projectBpm, setProjectBpm] = useState(null);
@@ -1281,7 +1276,8 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
 
     setPairCtx({ vocalSongId: vTrack.id, instSongId: bTrack.id,
                  scoredOption: seeded, tier: seed.confidenceTier ?? null,
-                 pct: seed.percentile ?? null });
+                 pct: seed.percentile ?? null,
+                 bedHighpass: seed.recipe?.bed_highpass_hz ?? 0 });
     setActiveOptionKey(seeded ? optionKey(seeded) : null);
 
     addLane(vTrack, vStem, { offsetSec: place ? place.vocal.offsetSec : base - vAt,
@@ -1317,7 +1313,6 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
   // Verdicts already recorded for this pair, so a timing judged in the dock
   // shows as judged here. Keyed exactly as pairModel.feedbackKey keys them.
   useEffect(() => {
-    if (!pairCtx) { setOptionVerdicts({}); return; }
     let cancelled = false;
     api.getPairFeedback()
       .then((d) => {
@@ -1336,50 +1331,45 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
     ? `${pairCtx.vocalSongId}:${pairCtx.instSongId}:${opt?.vocal_section_idx ?? -1}:${opt?.inst_section_idx ?? -1}`
     : null), [pairCtx]);
 
-  /** Record love/ok/no for one timing. The verdict is about THIS overlay, not
-   * about the two records — pair_feedback is keyed on the section indexes, so
-   * judging one moment leaves your verdict on the others intact. */
-  const judgeOption = useCallback(async (opt, verdict) => {
-    const k = verdictKey(opt);
-    if (!k) return;
-    const prev = optionVerdicts[k];
-    const next = prev === verdict ? undefined : verdict;   // clicking again clears
-    setOptionVerdicts((v) => ({ ...v, [k]: next }));
-    if (next === undefined) return;    // nothing to unsay server-side yet
+  /** Rate the mashup as it stands, 1-5, and save how it is set up with it.
+   *
+   * `target` is the four ids of what the loop plays (rateTarget, below), so a
+   * vocal slid onto another section is rated as that pairing, and `mix` is
+   * every lane's suggested and final settings. The star is the judgement; the
+   * settings are collected beside it and rank nothing (readme §5.14).
+   *
+   * The star already set takes the rating back, as everywhere else, unless the
+   * mix has changed since it was given: then it means "still this, set up like
+   * this", and the new settings are saved. */
+  const ratedMix = useRef({});
+  const rateBuild = useCallback(async (target, mix, stars) => {
+    const k = target.key;
+    const prev = optionRatings[k] ?? null, prevV = optionVerdicts[k];
+    const ids = { vocalSongId: target.vocalSongId, instSongId: target.instSongId,
+                  vocalSection: target.vocalSection, instSection: target.instSection };
+    const sig = JSON.stringify(mix);
+    const clear = stars === prev && ratedMix.current[k] === sig;
+    setOptionRatings((m) => ({ ...m, [k]: clear ? null : stars }));
     try {
-      await api.savePairFeedback({
-        vocalSongId: pairCtx.vocalSongId, instSongId: pairCtx.instSongId,
-        verdict: next,
-        vocalSection: opt.vocal_section_idx ?? null,
-        instSection: opt.inst_section_idx ?? null,
-      });
-    } catch (e) {
-      setOptionVerdicts((v) => ({ ...v, [k]: prev }));    // put it back
-      toast(`Could not save that verdict: ${e.message}`);
-    }
-  }, [optionVerdicts, pairCtx, verdictKey]);
-
-  /** Rate the build 1-5. Keyed on the SECTION indexes like every other
-   * judgement here, so a star is about this overlay and not about the two
-   * records — and the server derives the verdict the scorer trains on. */
-  const rateBuild = useCallback(async (opt, stars) => {
-    const k = verdictKey(opt);
-    if (!k || !pairCtx) return;
-    const prev = optionRatings[k];
-    setOptionRatings((m) => ({ ...m, [k]: stars }));
-    try {
-      const body = await api.savePairFeedback({
-        vocalSongId: pairCtx.vocalSongId, instSongId: pairCtx.instSongId,
-        rating: stars,
-        vocalSection: opt.vocal_section_idx ?? null,
-        instSection: opt.inst_section_idx ?? null,
-      });
-      setOptionVerdicts((v) => ({ ...v, [k]: body.verdict }));
+      if (clear) {
+        await api.clearPairFeedback(ids);
+        delete ratedMix.current[k];
+        setOptionVerdicts((v) => ({ ...v, [k]: undefined }));
+        toast("Rating taken back");
+      } else {
+        const body = await api.savePairFeedback({ ...ids, rating: stars, mix });
+        ratedMix.current[k] = sig;
+        setOptionVerdicts((v) => ({ ...v, [k]: body.verdict }));
+        toast(body.mix_saved ? `Rated ${stars}★ and saved how it is set up`
+          : `Rated ${stars}★, but its settings could not be saved`);
+      }
+      onRated?.();
     } catch (e) {
       setOptionRatings((m) => ({ ...m, [k]: prev }));
-      toast(`Could not save that rating: ${e.message}`);
+      setOptionVerdicts((v) => ({ ...v, [k]: prevV }));
+      toast(`Could not ${clear ? "clear" : "save"} that rating: ${e.message}`);
     }
-  }, [optionRatings, pairCtx, verdictKey]);
+  }, [optionRatings, optionVerdicts, onRated]);
 
   /** Keep this arrangement so you can come back to it.
    *
@@ -1855,7 +1845,6 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
   // timeline positions (tens of seconds) under the same name.
   const nudgeMs = bedLane && vocalLane
     ? Math.round((bedLane.offsetSec - vocalLane.offsetSec - nudgeBase) * 1000) : 0;
-  const buildRating = activeOption ? (optionRatings[verdictKey(activeOption)] ?? null) : null;
   // "edited" means the arrangement has diverged from the recipe the matcher
   // handed over, not merely that something was touched.
   const dirty = Boolean(
@@ -1894,6 +1883,34 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
   const suggestNudgeMs = suggested.nudgeSec == null ? null : Math.round(suggested.nudgeSec * 1000);
   const roleOf = (l) => (vocalLane && l.id === vocalLane.id ? "VOX"
     : bedLane && l.id === bedLane.id ? "BED" : (STEM_LABEL[l.stem] || l.stem));
+
+  // ── what a star rates ──
+  // The two sections the loop actually plays: slide the vocal onto another
+  // section and the rating is that pairing's, not the armed suggestion's.
+  const rateTarget = (() => {
+    const pair = pairLanes || (pairCtx ? null : handBuiltPair(lanes, clipRangeOf, loop));
+    if (!pair) return null;
+    const { vocal, bed } = pair;
+    const at = (l, armed) => {
+      const trim = clipRangeOf(l);
+      // Untrimmed and not looped, nothing says which part is meant.
+      const heard = loop || trim.trimmed ? heardOf(l, trim, loop) : null;
+      const idx = sectionHeard(l.sections, heard, armed ?? null);
+      return { idx, label: (l.sections || []).find((x) => x.section_index === idx)?.label };
+    };
+    const v = at(vocal, activeOption?.vocal_section_idx);
+    const b = at(bed, activeOption?.inst_section_idx);
+    return { vocal, bed, vocalSongId: vocal.songId, instSongId: bed.songId,
+             vocalSection: v.idx, instSection: b.idx,
+             key: `${vocal.songId}:${bed.songId}:${v.idx ?? -1}:${b.idx ?? -1}`,
+             name: `${v.label || "vocal"} over ${b.label || "bed"}` };
+  })();
+  const rateMix = (stars) => rateBuild(rateTarget, mixSettings({
+    lanes, vocal: rateTarget.vocal, bed: rateTarget.bed, trimOf: clipRangeOf, range: loop,
+    place: pairLanes ? sugPlace : null, armed: activeOption, projectBpm, cross,
+    suggest: (l) => ({ ...suggestFor(l),
+      hpHz: l.id === bedLane?.id ? pairCtx.bedHighpass ?? null : 0 }),
+  }), stars);
 
   // One lane back to the suggestion, or (with none) to the defaults.
   const resetLaneTo = (l) => {
@@ -2183,8 +2200,8 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
       {/* ── timing options ──
           The overlays the matcher suggested for this pair. Each one moves both
           lanes onto that moment, trims them to it and loops it, so comparing
-          four ideas is four clicks. ✓/~/✗ write to pair_feedback keyed on the
-          SECTION indexes — a verdict here is about this overlay only. */}
+          four ideas is four clicks. A pill shows the verdict of the star that
+          pairing has; the star itself is in the panel ("Rate this mashup"). */}
       {pairCtx && timingOptions.length > 0 && (
         <div className="timing-bar">
           <span className="caps">Timing</span>
@@ -2208,21 +2225,7 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
               );
             })}
           </div>
-          {pairLanes ? (
-            <div className="timing-verdicts">
-              {VERDICTS.map(([verdict, mark, hint]) => {
-                const opt = timingOptions.find((o) => optionKey(o) === activeOptionKey);
-                const on = opt && optionVerdicts[verdictKey(opt)] === verdict;
-                return (
-                  <button key={verdict} className={`verdict-btn ${verdict}${on ? " on" : ""}`}
-                    disabled={!opt} onClick={() => judgeOption(opt, verdict)}
-                    title={`${hint} — saved against this overlay only, and kept when the library is re-scored`}>
-                    {mark} {verdict}
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
+          {!pairLanes && (
             <span className="muted small">Both lanes of the pair have to be in the project to snap a timing.</span>
           )}
           <span className="muted small timing-hint">[ ] cycle · 1–{Math.min(9, timingOptions.length)} jump</span>
@@ -2363,8 +2366,9 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
         alignLaneToGrid={alignLaneToGrid} resetLane={resetLaneTo} resetAll={resetAll} dirty={dirty}
         trimOf={clipRangeOf} syncRateFor={syncRateFor} onExtend={extendLane} onSection={useSection}
         cross={cross} setCross={setCross}
-        buildRating={buildRating}
-        onRateBuild={activeOption ? (n) => rateBuild(activeOption, n) : null}
+        buildRating={rateTarget ? optionRatings[rateTarget.key] ?? null : null}
+        ratesWhat={rateTarget?.name ?? null}
+        onRateBuild={rateTarget ? rateMix : null}
         onSaveSnapshot={saveSnapshot} snapshots={snapshots} onLoadSnapshot={loadSnapshot}
         onDeleteSnapshot={deleteSnapshot}
         onNextPair={onNextPair} onAppendNext={onAppendNext}
