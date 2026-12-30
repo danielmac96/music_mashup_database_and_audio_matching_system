@@ -9,6 +9,7 @@ track. A second `download`, `quick`, `stems`, `analysis`, `structure` or
 `allin1` row for one track is a finding, not a detail, and the report names the
 tracks it happened to.
 
+    python scripts/bench_one_pass.py --sample 5     # five of your own songs, on a scratch library
     docker compose exec app python scripts/bench_one_pass.py /data/incoming
     docker compose exec app python scripts/bench_one_pass.py /data/incoming --limit 5
     docker compose exec app python scripts/bench_one_pass.py --skip-ingest --limit 30
@@ -16,6 +17,11 @@ tracks it happened to.
 The test library is a separate MASHUP_DB_PATH / MASHUP_AUDIO_ROOT /
 MASHUP_DATA_DIR (readme §4), not a flag — so the database, the data directory
 and the track count are printed before anything runs.
+
+``--sample`` is the one-command version: it takes N songs spread over the
+library's own downloads, builds that separate library in a temporary folder
+(the audio is linked, never copied or changed), times it and deletes it. The
+live database is never opened.
 
 The run itself needs Demucs, Essentia and allin1, i.e. Docker, so it is not
 part of the test suite; every part of it is exercised in
@@ -25,8 +31,13 @@ from __future__ import annotations
 
 import argparse
 import csv
+import os
+import platform
+import shutil
 import statistics as st
+import subprocess
 import sys
+import tempfile
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -93,6 +104,72 @@ def _ingest(folder: Path, limit: int = 0,
                 raw_path=str(path), status="downloaded", source="local",
                 conn=conn))
     return ids
+
+
+def machine() -> str:
+    """Chip, cores, memory and system: a timing means nothing without them."""
+    chip, mem = platform.processor() or platform.machine(), None
+    try:
+        if sys.platform == "darwin":
+            chip = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"],
+                                  capture_output=True, text=True).stdout.strip() or chip
+            system = f"macOS {platform.mac_ver()[0]}"
+        else:
+            system = f"{platform.system()} {platform.release()}"
+        mem = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30
+    except (OSError, ValueError, AttributeError):
+        system = platform.system()
+    return (f"{chip}, {os.cpu_count()} cores"
+            + (f", {mem:.0f} GB" if mem else "") + f", {system}")
+
+
+def tools() -> str:
+    """Which engines this Python can run, and why one cannot."""
+    from analysis import allin1_runner, essentia_groups
+    from stems.separate import demucs_device
+    return (f"Essentia {'ok' if essentia_groups.available() else 'MISSING'} · "
+            f"allin1 {allin1_runner.missing() or 'ok'} · "
+            f"Demucs on {demucs_device()}")
+
+
+def pick_sample(folder: Path, n: int) -> List[Path]:
+    """``n`` audio files spread evenly over the folder's names, so the sample
+    is the same every time and not one artist's run of tracks."""
+    files = sorted(p for p in Path(folder).iterdir()
+                   if p.suffix.lower() in AUDIO_SUFFIXES) if Path(folder).is_dir() else []
+    n = max(0, min(int(n), len(files)))
+    return [files[i * len(files) // n] for i in range(n)]
+
+
+def run_sample(n: int, folder: Optional[Path] = None) -> int:
+    """Time ``n`` of the library's songs in a scratch library, in a child
+    process: config binds its paths at import, so this process never could
+    point at another database (readme §4)."""
+    import config
+    songs = pick_sample(Path(folder) if folder else Path(config.RAW_DIR), n)
+    if not songs:
+        print(f"No audio files in {folder or config.RAW_DIR}. Give a folder: "
+              "bench_one_pass.py FOLDER --sample 5")
+        return 1
+    scratch = Path(tempfile.mkdtemp(prefix="mashup-bench-"))
+    try:
+        incoming = scratch / "incoming"
+        incoming.mkdir()
+        for p in songs:
+            try:
+                (incoming / p.name).symlink_to(p.resolve())
+            except OSError:                     # Windows without the privilege
+                shutil.copyfile(p, incoming / p.name)
+        models = Path(config.DATA_DIR) / "essentia_models"
+        if models.is_dir():                     # not downloaded a second time
+            shutil.copytree(models, scratch / "essentia_models")
+        env = {**os.environ, "MASHUP_DB_PATH": str(scratch / "bench.db"),
+               "MASHUP_AUDIO_ROOT": str(scratch / "audio"),
+               "MASHUP_DATA_DIR": str(scratch)}
+        return subprocess.run([sys.executable, str(Path(__file__).resolve()),
+                               str(incoming)], env=env).returncode
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def _has_column(conn, table: str, column: str) -> bool:
@@ -262,6 +339,7 @@ def _report_lines(*, song_ids, recs, findings, wall, frames_n, frames_bytes,
                   peak_measured, by_group, pipeline, config) -> List[str]:
     tracks = max(1, len(song_ids))
     lines = [f"# One pass over {len(song_ids)} tracks", "",
+             f"- machine: {machine()}",
              f"- wall clock: {wall / 60:.1f} min ({wall / tracks:.0f} s a track)",
              f"- pipeline: {pipeline} · allin1 "
              f"{config.current_allin1_model()}",
@@ -310,7 +388,12 @@ def main(argv=None, *, db_path: Optional[Path] = None,
                     help="at most this many tracks")
     ap.add_argument("--skip-ingest", action="store_true",
                     help="re-measure the tracks already in this library")
+    ap.add_argument("--sample", type=int, default=0, metavar="N",
+                    help="time N songs of your library (or of FOLDER) in a "
+                         "temporary library that is deleted afterwards")
     args = ap.parse_args(argv)
+    if args.sample:
+        return run_sample(args.sample, args.folder)
     if not args.skip_ingest and not args.folder:
         ap.error("give a folder of audio files, or --skip-ingest")
 
@@ -325,6 +408,8 @@ def main(argv=None, *, db_path: Optional[Path] = None,
 
     print(f"Database: {db}")
     print(f"Data dir: {data}")
+    print(f"Machine: {machine()}")
+    print(f"Engines: {tools()}")
     print(f"Pipeline: {pipeline} · allin1 model: "
           f"{config.current_allin1_model()}")
 
