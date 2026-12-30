@@ -60,6 +60,8 @@ async def lifespan(app: FastAPI):
     ticker.stop.set()
     from analysis import essentia_pool
     essentia_pool.close()
+    from mac_gpu import client as mac_gpu
+    mac_gpu.close()
 
 
 app = FastAPI(title="Mashup Engine API", lifespan=lifespan)

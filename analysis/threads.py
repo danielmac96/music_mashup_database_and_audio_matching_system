@@ -153,10 +153,11 @@ def hold(n, label: str):
 
 def requests() -> dict:
     """What each CPU stage asks the budget for, as configured."""
-    from config import ALLIN1_THREADS, current_allin1_device
+    from analysis.allin1_runner import threads as allin1_threads
+    from config import current_allin1_device
     from stems.separate import demucs_threads
     cap = worker_thread_cap()
-    return {"demucs": demucs_threads(current_allin1_device()), "allin1": int(ALLIN1_THREADS),
+    return {"demucs": demucs_threads(current_allin1_device()), "allin1": allin1_threads(),
             "analysis": cap, "quick": cap, "structure": cap, "effnet": cap,
             "scoring": 1}
 

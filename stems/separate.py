@@ -65,13 +65,24 @@ def demucs_device() -> str:
 ProgressCb = Optional[Callable[[Optional[int], str], None]]
 
 
+def separation_devices() -> list:
+    """What to separate on, best first: each one is tried when the one before
+    it gave no stems. ``mlx`` is the Mac GPU engine kept loaded beside the app
+    (mac_gpu/), there only once scripts/setup_mac_gpu.py has been run."""
+    device = demucs_device()
+    if device != "mps":
+        return [device]
+    from mac_gpu import client
+    return [*(["mlx"] if client.available() else []), "mps", "cpu"]
+
+
 def demucs_threads(device: str = "cpu") -> int:
     """Threads a separation takes from the core budget. On the Mac's GPU the
     CPU only decodes and runs the STFTs, so it takes at most
     MPS_CPU_THREADS and leaves the other cores to the analyses beside it."""
     from config import DEMUCS_THREADS
     n = max(1, int(DEMUCS_THREADS))
-    return min(n, MPS_CPU_THREADS) if device == "mps" else n
+    return min(n, MPS_CPU_THREADS) if device in ("mps", "mlx") else n
 
 
 def thread_env(device: str = "cpu") -> Dict[str, str]:
@@ -162,11 +173,21 @@ def _run_demucs_four(audio_path: Path, tmp_dir: Path,
         elif line.strip():
             on_progress(None, line.strip()[:120])
 
+    demucs_out = tmp_dir / DEMUCS_MODEL / audio_path.stem
     try:
-        result = stream_subprocess(cmd, _on_line, timeout=3600, env=thread_env(device))
-        if result.returncode != 0:
-            log.error(f"Demucs failed: {result.stdout[-500:]}")
-            return None
+        if device == "mlx":
+            from mac_gpu import client
+            if on_progress:
+                on_progress(None, "Separating 4 stems on the Mac's GPU…")
+            client.separate(audio_path, demucs_out, current_float("demucs_overlap"))
+        else:
+            result = stream_subprocess(cmd, _on_line, timeout=3600, env=thread_env(device))
+            if result.returncode != 0:
+                log.error(f"Demucs failed: {result.stdout[-500:]}")
+                return None
+    except RuntimeError as exc:         # the mlx engine's one way to fail
+        log.error("The Mac GPU engine did not separate %s: %s", audio_path.name, exc)
+        return None
     except FileNotFoundError:
         log.error("Demucs not found. Install with: pip install demucs")
         return None
@@ -174,7 +195,6 @@ def _run_demucs_four(audio_path: Path, tmp_dir: Path,
         log.error("Demucs timed out (>60 min)")
         return None
 
-    demucs_out = tmp_dir / DEMUCS_MODEL / audio_path.stem
     raw = {src: demucs_out / f"{src}.wav" for src in DEMUCS_SOURCES}
     missing = [s for s, p in raw.items() if not p.exists()]
     if missing:

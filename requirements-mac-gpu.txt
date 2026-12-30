@@ -1,0 +1,17 @@
+# The Mac GPU engines (mac_gpu/, readme §5.3). NOT for the app's environment:
+# their librosa and numba clash with its pins. scripts/setup_mac_gpu.py builds a
+# separate one from this file, then adds all-in-one-mlx==1.0.14 with --no-deps
+# (its metadata caps demucs-mlx below 1.5; it only uses it to separate, which
+# mac_gpu/child.py never asks it to do).
+mlx==0.32.5
+demucs-mlx==1.6.1
+natten-mlx==0.3.3
+mlx-audio-io==1.3.24
+librosa>=0.11
+numba>=0.64
+numpy>=1.26
+hydra-core
+omegaconf
+huggingface-hub
+matplotlib
+soundfile

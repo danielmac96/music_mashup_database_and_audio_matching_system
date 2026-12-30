@@ -59,7 +59,7 @@ def _segmentation_status() -> dict:
     from analysis import allin1_runner
     why = allin1_runner.missing()
     return {"allin1": {"available": why is None, "missing": why,
-                       "version": allin1_runner.version(),
+                       "version": allin1_runner.engine_version(),
                        "device": config.current_allin1_device(),
                        "model": config.current_allin1_model()},
             # allin1 unable to run: tracks are cut by the Essentia fallback,

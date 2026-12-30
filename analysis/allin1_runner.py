@@ -89,8 +89,26 @@ def warn_self_demix(path) -> None:
 
 # ── Availability ──────────────────────────────────────────────────────────────
 
+def _mac_gpu():
+    """The Mac GPU engine's client when it can run here, else None."""
+    from mac_gpu import client
+    return client if client.available() else None
+
+
+def threads(device: Optional[str] = None) -> int:
+    """What a run takes from the core budget: little when the GPU computes."""
+    from config import ALLIN1_THREADS
+    gpu = _mac_gpu() if device != "cpu" else None
+    return min(int(ALLIN1_THREADS), gpu.CPU_THREADS) if gpu else int(ALLIN1_THREADS)
+
+
 def missing() -> Optional[str]:
     """Why allin1 cannot run here, or None when it can."""
+    return None if _mac_gpu() else missing_torch()
+
+
+def missing_torch() -> Optional[str]:
+    """Why the torch engine cannot run here, or None when it can."""
     for mod, hint in (("torch", "torch"), ("allin1", "allin1"),
                       ("madmom", "madmom (git)"), ("natten", "natten")):
         try:
@@ -111,6 +129,12 @@ def version() -> Optional[str]:
         return _v("allin1")
     except Exception:  # noqa: BLE001
         return None
+
+
+def engine_version() -> Optional[str]:
+    """The version a run here would use (the analyser status)."""
+    gpu = _mac_gpu()
+    return f"mlx-{gpu.versions().get('all-in-one-mlx', '?')}" if gpu else version()
 
 
 # ── Pure summarising (no torch) ───────────────────────────────────────────────
@@ -225,7 +249,7 @@ def summarise(result, content_hash: Optional[str] = None,
     return {
         "content_hash": content_hash,
         "model": model_name(model),
-        "version": version(),
+        "version": _get(result, "version") or version(),
         "pooling": POOLING,
         "demixed_by": demixed_by,
         "bpm": float(bpm) if bpm is not None else None,
@@ -415,6 +439,22 @@ def hand_over_demix(stems: Optional[Dict[str, Path]], out_dir: Path, path,
     return "allin1"
 
 
+def _run_mac_gpu(gpu, full_path: Path, stems: Optional[Dict[str, Path]],
+                 timings: dict, name: str) -> dict:
+    with tempfile.TemporaryDirectory(prefix="allin1_") as work:
+        if not (stems and all(stems.get(s) for s in SOURCES)):
+            from config import current_float
+            warn_self_demix(full_path)
+            t0 = time.perf_counter()
+            gpu.separate(full_path, Path(work), current_float("demucs_overlap"))
+            timings["demix"] = (time.perf_counter() - t0) * 1000.0
+            stems = {s: Path(work) / f"{s}.wav" for s in SOURCES}
+        t0 = time.perf_counter()
+        result = gpu.sections({s: stems[s] for s in SOURCES}, name)
+        timings["inference"] = (time.perf_counter() - t0) * 1000.0
+        return {**result, "version": engine_version()}
+
+
 def run(full_path: Path, stems: Optional[Dict[str, Path]], device: str = "cpu",
         timings: Optional[dict] = None, threads: Optional[int] = None,
         model: Optional[str] = None):
@@ -422,13 +462,19 @@ def run(full_path: Path, stems: Optional[Dict[str, Path]], device: str = "cpu",
     embeddings included). ``stems`` — the four sources — makes it skip its own
     separation; None lets allin1 demix (the legacy pipeline, timed as
     ``demix``). ``model`` overrides the live setting (the benchmark passes each
-    candidate). Temporary WAVs and spectrograms are deleted before returning."""
+    candidate). Temporary WAVs and spectrograms are deleted before returning.
+
+    On a Mac with its GPU engine set up (mac_gpu/) that runs instead: the same
+    trained weights, unless ``device`` says cpu."""
+    timings = timings if timings is not None else {}
+    gpu = _mac_gpu() if device == "mps" else None
+    if gpu:
+        return _run_mac_gpu(gpu, full_path, stems, timings, model_name(model))
     import torch
     from allin1.demix import demix
     from allin1.helpers import run_inference
     from allin1.spectrogram import extract_spectrograms
 
-    timings = timings if timings is not None else {}
     if threads:
         torch.set_num_threads(max(1, int(threads)))
     device = _device(device)
