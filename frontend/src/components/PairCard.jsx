@@ -123,7 +123,7 @@ export function PairCard({ candidate: c, rating, onRate, focused = false, expand
                            onHide = null,
                            note = "", onNote = null,
                            reasons = [], onReason = null, durationOf = () => null,
-                           hidden = false, justRated = false, optionIndex = 0,
+                           justRated = false, optionIndex = 0,
                            optionCount = 1, onStep = null, tuneBase = null }) {
   const tier = tierOf(c);
   const ck = c.compat?.key || {};
@@ -187,7 +187,7 @@ export function PairCard({ candidate: c, rating, onRate, focused = false, expand
 
   return (
     <div className={`pair-card${focused ? " focused" : ""}${expanded ? " expanded" : ""}`
-        + `${playing ? " playing" : ""}${hidden ? " is-hidden" : ""}`}
+        + `${playing ? " playing" : ""}`}
       title="Click to expand (⏎) · double-click (or O) opens Studio"
       onClick={onClick} onDoubleClick={onDoubleClick}>
       <div className="pc-grid">
@@ -267,14 +267,14 @@ export function PairCard({ candidate: c, rating, onRate, focused = false, expand
       {expanded && (
         <Expanded c={c} rating={rating} note={note} onNote={onNote} reasons={reasons}
           onReason={onReason} onStudio={onStudio}
-          onHide={onHide} durationOf={durationOf} hidden={hidden} />
+          onHide={onHide} durationOf={durationOf} />
       )}
     </div>
   );
 }
 
 function Expanded({ c, rating, note, onNote, reasons, onReason, onStudio,
-                    onHide, durationOf, hidden }) {
+                    onHide, durationOf }) {
   const [draft, setDraft] = useState(note || "");
   useEffect(() => { setDraft(note || ""); }, [note]);
   const h = harmonyOf(c);
@@ -415,9 +415,9 @@ function Expanded({ c, rating, note, onNote, reasons, onReason, onStudio,
         {!onNote && <span className="grow" />}
         {onHide && (
           <button className="ui-btn ghosted" onClick={onHide}
-            aria-label={hidden ? "Unhide" : "Hide"}
-            title={hidden ? "Show this pair again" : "Hide this pair (h) — a display preference, never a verdict"}>
-            {hidden ? "↺" : "⊘"}
+            aria-label="Hide"
+            title="Hide this pair (h) — a display preference, never a verdict">
+            ⊘
           </button>
         )}
       </div>

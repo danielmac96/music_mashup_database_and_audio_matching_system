@@ -282,10 +282,10 @@ def test_section_type_filter_and_options(keyed_pairs):
     assert opts["vocal_labels"] == ["chorus"] and set(opts["inst_labels"]) == {"drop", "breakdown"}
 
 
-def test_dock_offers_keepers_key_and_section_filters():
+def test_dock_offers_keepers_and_key_filters():
     dock = _read("components/PairDock.jsx")
     assert "pd-keepers" in dock and 'rated: filters.rated === "loved"' in dock
-    assert "Lands in" in dock and "Bed part" in dock and "Vocal part" in dock
+    assert "Lands in" in dock
     assert "api.exportPairs(rows.slice(0, exportN)" in dock
     api_js = _read("api.js")
     assert 'params.set("rated", rated)' in api_js and 'params.set("key_tolerance"' in api_js
@@ -483,7 +483,12 @@ def test_gaps_group_lonely_vocals_by_tempo(db_path):
 def test_discover_has_roles_gaps_and_a_search_hand_off():
     sc, disc = _read("components/SoundCloudBrowser.jsx"), _read("components/Discovery.jsx")
     assert "const ROLES" in sc and 'nav.kind === "search"' in sc
-    assert '["gaps", "Library gaps"]' in disc and "function GapsPane" in disc
+    # The gaps live inside Suggestions, and a tab remembered from before lands there.
+    sugg = _read("components/Suggestions.jsx")
+    assert '["gaps", "Library gaps"]' in sugg and "function Gaps(" in sugg
+    assert '["gaps", "Library gaps"]' not in disc
+    assert 'if (saved === "gaps") return "suggest";' in disc
+    assert "onSearch(g.query, n.role)" in sugg and "onSearch={(q, role) =>" in disc
     assert "sc-fit" in _read("components/ScRows.jsx")
     assert "onDiscover(" in _read("components/TrackDetail.jsx")
 
