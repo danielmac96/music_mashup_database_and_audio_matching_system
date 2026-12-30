@@ -86,6 +86,9 @@ const STORAGE_KEY = "mashup.studio.project.v1";
 // project so saving one cannot disturb what you are working on.
 const SNAPSHOT_KEY = "mashup.studio.snapshots.v1";
 const MAX_SNAPSHOTS = 20;
+// Kept on its own when another pair takes the timeline over. Counted apart, so
+// browsing pairs can never push out a snapshot you saved yourself.
+const MAX_AUTO_SNAPSHOTS = 10;
 
 let laneUid = 1;
 
@@ -97,9 +100,47 @@ const LANE_KEYS = ["songId", "stem", "offsetSec", "rate", "semitones", "gain",
   "fadeIn", "fadeOut", "hpHz", "lpHz", "eqLow", "eqMid", "eqHigh", "duckDb", "placedSec"];
 const laneState = (l) => Object.fromEntries(LANE_KEYS.map((k) => [k, l[k]]));
 
+/** The project as last saved, or null. */
+function storedProject() {
+  try {
+    const p = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    return p?.lanes?.length ? p : null;
+  } catch { return null; }
+}
+
 function readSnapshots() {
   try { return JSON.parse(localStorage.getItem(SNAPSHOT_KEY) || "[]"); } catch { return []; }
 }
+
+/** The newest of each kind: your own snapshots, and the automatic ones. */
+export function trimSnapshots(all) {
+  let mine = 0, auto = 0;
+  return all.filter((s) => (s.auto ? ++auto <= MAX_AUTO_SNAPSHOTS : ++mine <= MAX_SNAPSHOTS));
+}
+
+/** An arrangement as one comparable string: every lane's settings, the tempo
+ * and the loop, rounded past float noise. A key a lane never had reads as its
+ * neutral value, so an older saved project compares equal to itself. */
+export function arrangementSig(p) {
+  const num = (v, d = 0) => Math.round((v ?? d) * 1000) / 1000;
+  return JSON.stringify([num(p.projectBpm), p.loop ? [num(p.loop.start), num(p.loop.end)] : null,
+    (p.lanes || []).map((l) => [l.songId, l.stem, num(l.offsetSec), num(l.rate, 1), num(l.semitones),
+      num(l.gain, 0.8), Boolean(l.muted), num(l.clipStart), l.clipEnd == null ? null : num(l.clipEnd),
+      num(l.fadeIn), num(l.fadeOut), num(l.hpHz), num(l.lpHz),
+      num(l.eqLow), num(l.eqMid), num(l.eqHigh), num(l.duckDb)])]);
+}
+
+/** Is there work here that opening another pair would lose? Not when it is
+ * empty, exactly as it was opened (the pair opens the same way again), or
+ * already in a snapshot. */
+export function worthKeeping(p, snapshots = []) {
+  if (!p?.lanes?.length) return false;
+  const sig = arrangementSig(p);
+  return sig !== p.pairCtx?.opened && !snapshots.some((s) => arrangementSig(s) === sig);
+}
+
+const stampNow = () => new Date().toLocaleString([], { month: "short", day: "numeric",
+                                                      hour: "numeric", minute: "2-digit" });
 
 // Source BPM for a lane: the FULL MIX's tempo, whatever stem the lane plays.
 // A stem is the same recording, so it has the same tempo — but beat tracking on
@@ -552,7 +593,7 @@ export function placementFor(opt, vRate, bRate) {
 const MIXDOWN_LUFS = -14;
 
 export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
-                           onAppendNext = null,
+                           onAppendNext = null, nextFrom = "the pair list",
                            notes = null }) {
   const [tracks, setTracks] = useState([]);
   const [lanes, setLanes] = useState([]);
@@ -1105,7 +1146,9 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
     // restoring the previous project first would only be thrown away. A single
     // track is added to the existing project, so that one still restores.
     const s = seedAtMount.current;
-    if (s?.vocalId != null && s?.instId != null) { setRestored(true); return; }
+    // Saving stays off until that pair is laid, so the stored project is still
+    // there to be kept in Snapshots (keepPrevious).
+    if (s?.vocalId != null && s?.instId != null) return;
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null"); } catch { /* corrupt */ }
     if (!saved?.lanes?.length) { setRestored(true); return; }
@@ -1132,6 +1175,36 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
     }, 400);
     return () => clearTimeout(t);
   }, [lanes, projectBpm, snapMode, restored, pairCtx, activeOptionKey, loop, loopBars]);
+
+  /** Before another pair replaces the timeline: an edited arrangement goes to
+   * Snapshots, with a way straight back. Studio unmounts when you leave it, so
+   * the one being replaced is often the STORED project, not lanes on screen. */
+  const keepPrevious = () => {
+    const prev = restored ? { projectBpm, snapMode, loop, loopBars, pairCtx, activeOptionKey,
+                              lanes: lanesRef.current.map(laneState) } : storedProject();
+    if (!worthKeeping(prev, readSnapshots())) return;
+    const names = prev.lanes.map((l) => tracks.find((t) => t.id === l.songId)?.title).filter(Boolean);
+    const snap = { ...prev, auto: true, at: Date.now(),
+                   name: `${[...new Set(names)].join(" + ") || "mix"} · ${stampNow()}` };
+    try {
+      writeSnapshots(trimSnapshots([snap, ...readSnapshots()]));
+      toast("Your last mix is kept in Snapshots", {
+        label: "Go back to it", onClick: () => loadSnapshotRef.current?.(snap) });
+    } catch {
+      toast("Could not keep your last mix: this browser's storage is full");
+    }
+  };
+
+  // The arrangement as a pair arrived, once both lanes are laid. It lives on
+  // the pair, so it is kept with the project and with its snapshots, and says
+  // whether anything has been changed since (worthKeeping).
+  const markOpened = useRef(false);
+  useEffect(() => {
+    if (!markOpened.current || lanes.length < 2 || !pairCtx) return;
+    markOpened.current = false;
+    const opened = arrangementSig({ projectBpm, loop, lanes });
+    setPairCtx((c) => (c ? { ...c, opened } : c));
+  }, [lanes, projectBpm, loop, pairCtx]);
 
   // ── Discover hand-off — what the Audition tab used to be (T4.1) ─────────
   // Open on one pair: vocal over bed, bed conformed to the vocal's tempo and
@@ -1160,6 +1233,7 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
         cursor = Math.max(cursor, end);
       }
     } else {
+      keepPrevious();
       engineRef.current?.stop();
       for (const l of lanesRef.current) engineRef.current?.removeVoice(l.id);
       setLanes([]); setSoloId(null); setCross(0.5);
@@ -1245,7 +1319,13 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
 
     const vTrack = tracks.find((t) => t.id === seed.vocalId);
     const bTrack = tracks.find((t) => t.id === seed.instId);
-    if (!vTrack || !bTrack) { toast("Those tracks are not in the library"); return; }
+    if (!vTrack || !bTrack) {
+      toast("Those tracks are not in the library");
+      // Nothing to open: what was being worked on comes back instead.
+      if (!restored) { const p = storedProject(); if (p) applyProject(p, tracks); setRestored(true); }
+      onSeedConsumed?.();
+      return;
+    }
 
     const vStem = vTrack.stems?.vocals ? "vocals" : "full";
     const bStem = bTrack.stems?.instrumental ? "instrumental" : "full";
@@ -1269,6 +1349,9 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
     const bAt = (seed.instSectionStart ?? 0) / bRate;
     const base = place ? place.base : Math.max(vAt, bAt);
 
+    // The newest pair takes the timeline; an edited one before it is kept.
+    keepPrevious();
+    markOpened.current = true;
     engineRef.current?.stop();
     for (const l of lanesRef.current) engineRef.current?.removeVoice(l.id);
     setLanes([]);
@@ -1393,14 +1476,14 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
     setSnapshots(all);
   };
   const saveSnapshot = useCallback(() => {
-    const stamp = new Date().toISOString().slice(0, 16).replace("T", " ");
+    const stamp = stampNow();
     const payload = {
       name: `${lanesRef.current.map((l) => l.title).join(" + ") || "empty"} · ${stamp}`,
       at: Date.now(), projectBpm, snapMode, loop, loopBars, pairCtx, activeOptionKey,
       lanes: lanesRef.current.map(laneState),
     };
     try {
-      const all = [payload, ...readSnapshots()].slice(0, MAX_SNAPSHOTS);
+      const all = trimSnapshots([payload, ...readSnapshots()]);
       writeSnapshots(all);
       toast(`Snapshot saved — ${all.length} kept`);
     } catch {
@@ -1409,17 +1492,20 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
   }, [projectBpm, snapMode, loop, loopBars, pairCtx, activeOptionKey]);
 
   // A snapshot replaces the arrangement on screen. The live project is not
-  // lost by accident: it is snapshotted first unless it is empty.
+  // lost by accident: work not kept anywhere else is snapshotted first.
   const loadSnapshot = useCallback((snap) => {
-    if (lanesRef.current.length) {
-      const stamp = new Date().toISOString().slice(0, 16).replace("T", " ");
-      const auto = { name: `before loading · ${stamp}`, at: Date.now(), projectBpm, snapMode,
-        loop, loopBars, pairCtx, activeOptionKey, lanes: lanesRef.current.map(laneState) };
-      try { writeSnapshots([auto, ...readSnapshots()].slice(0, MAX_SNAPSHOTS)); } catch { /* full */ }
+    const live = { projectBpm, snapMode, loop, loopBars, pairCtx, activeOptionKey,
+                   lanes: lanesRef.current.map(laneState) };
+    if (worthKeeping(live, readSnapshots())) {
+      const auto = { ...live, auto: true, name: `before loading · ${stampNow()}`, at: Date.now() };
+      try { writeSnapshots(trimSnapshots([auto, ...readSnapshots()])); } catch { /* full */ }
     }
     const n = applyProject(snap, tracks);
     toast(n ? `Loaded “${snap.name}”` : "None of that snapshot's tracks are in the library any more");
   }, [applyProject, tracks, projectBpm, snapMode, loop, loopBars, pairCtx, activeOptionKey]);
+
+  const loadSnapshotRef = useRef(null);
+  loadSnapshotRef.current = loadSnapshot;
 
   const deleteSnapshot = useCallback((at) => {
     try { writeSnapshots(readSnapshots().filter((x) => x.at !== at)); } catch { /* ignore */ }
@@ -2367,7 +2453,7 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
         onRateBuild={activeOption ? (n) => rateBuild(activeOption, n) : null}
         onSaveSnapshot={saveSnapshot} snapshots={snapshots} onLoadSnapshot={loadSnapshot}
         onDeleteSnapshot={deleteSnapshot}
-        onNextPair={onNextPair} onAppendNext={onAppendNext}
+        onNextPair={onNextPair} onAppendNext={onAppendNext} nextFrom={nextFrom}
         pairNote={notes && pairCtx && activeOption ? {
           value: notes.noteOf(notePair),
           save: (n) => notes.save(notePair, n),

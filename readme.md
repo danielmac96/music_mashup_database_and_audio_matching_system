@@ -458,7 +458,11 @@ and the list survives a trip to Studio.
 A multi-track DAW over any number of stems: SoundTouch worklet playback (tempo
 and pitch decoupled), canvas lanes, SYNC to the project BPM, undo/redo. A pair
 arrives aligned — bed stretched to the vocal, transposed by the card's shift,
-nudged by the stored offset, high-passed on a bass clash. Each lane has tempo,
+nudged by the stored offset, high-passed on a bass clash. **The newest pair you
+open takes the timeline**; if the one before it was edited it goes to
+**Snapshots** first (the 10 latest, counted apart from your own 20), with **Go
+back to it** on the message. **Next pair** and **Append next** follow the list
+the pair came from: Find a match's suggestions, or the dock. Each lane has tempo,
 pitch, offset, gain, a three-band EQ, a duck under the vocal, fades and cuts,
 with grey ticks at the suggestion. **Render ▾** exports a WAV mastered to −14
 LUFS / −1 dBTP, stems per lane, or an **FL Studio session**.
