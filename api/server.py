@@ -58,6 +58,8 @@ async def lifespan(app: FastAPI):
     _threading.Thread(target=warm_library_cache, name="warm-library", daemon=True).start()
     yield
     ticker.stop.set()
+    from analysis import essentia_pool
+    essentia_pool.close()
 
 
 app = FastAPI(title="Mashup Engine API", lifespan=lifespan)
