@@ -1,3 +1,4 @@
+import { EXPORTS_ON } from "../features";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PairCard } from "./PairCard";
 import { JobBadge } from "./JobBadge";
@@ -375,11 +376,13 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
               <option key={id} value={id} title={why}>{id === "score" ? "Sort: Easy first" : label}</option>
             ))}
           </select>
+          {EXPORTS_ON && (
           <button className={`pd-exportbtn${exportOpen ? " on" : ""}`}
             onClick={() => setExportOpen((o) => !o)}
             title="Export the top pairs under these filters: CSV or FL session folders">
             Export ▾
           </button>
+          )}
         </div>
 
         {parsedSearch.read.length > 0 && (
@@ -389,7 +392,7 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
           </div>
         )}
 
-        {exportOpen && (
+        {EXPORTS_ON && exportOpen && (
           <div className="pd-exportmenu">
             <div className="pd-exportrow">
               <span className="muted">Export the top</span>

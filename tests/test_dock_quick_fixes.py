@@ -190,7 +190,7 @@ def test_exports_have_their_own_menu_outside_the_filters():
     filters = filters[:filters.index("pd-filterdone")]
     for gone in ("api.exportPairs", "startExport", "FL sessions"):
         assert gone not in filters, gone
-    menu = dock[dock.index("{exportOpen && ("):]
+    menu = dock[dock.index("exportOpen && ("):]
     assert "api.exportPairs" in menu and "startExport" in menu
     assert "pd-exportbtn" in dock
 
