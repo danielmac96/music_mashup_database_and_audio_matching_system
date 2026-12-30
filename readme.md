@@ -5,7 +5,8 @@ SoundCloud (or YouTube) link and every track is downloaded, split into stems,
 analysed and cut into sections on its own. The app then ranks which **vocal
 section** of one record sits best over which **bed section** of another, lets
 you judge the pairs by ear in seconds, and builds the winners in a multi-track
-Studio or an FL Studio session.
+Studio. (Writing mashups to files — WAV, FL Studio, CSV — is switched off for
+now, §3 Studio.)
 
 **This file is the single source of documentation.** `CLAUDE.md` only imports
 it. When behaviour changes, update the relevant section here in place; history
@@ -167,8 +168,8 @@ vocal × bed section pair at once — the only run that also writes
  3. SCORE     Score library → every vocal section × bed section → mashup_candidates
  4. JUDGE     pair dock: loop the moment, rate 1–5, tag why, note, hide
               Parts: any vocal section × any bed section, scored live
- 5. BUILD     Studio: conformed lanes → WAV mixdown or FL Studio session
- 6. KEEP      ★ Keepers (rated 4–5) → Export ▾: CSV or FL Studio sessions
+ 5. BUILD     Studio: conformed lanes, shaped and rated by ear
+ 6. KEEP      ★ Keepers (rated 4–5)
  7. LEARN     your verdicts (strong) + what you do with a pair (pair events, weak)
               → a ranker, retrained on its own, blended into the rule's score by
               how many verdicts it has seen (§5.8)
@@ -351,8 +352,7 @@ what the numbers cannot promise), measured harmony, bass clash, effort, the
   score_rule`) and the effort discount; the numbers are its tooltip.
 - A strip under the header says when pairs are stale (`↻ Re-score · N
   changed`). **★ Keepers** (here or on the rail) lists everything you rated
-  4–5 — collecting pairs is rating them. **Export ▾** writes the top N as a
-  CSV or FL sessions.
+  4–5 — collecting pairs is rating them.
 
 ### Library → Parts (what Segments was)
 
@@ -417,7 +417,7 @@ hang it off another of its phrases. Click a bar to audition from there. With
 the panel focused: space plays the bed and the conformed vocal on the one
 player, `V`/`B` solo, `O` swaps in the bed's original vocal (A/B against the
 original song), `←→` step partners, `1–5` rate (a normal judgement of the four
-ids), `⏎` **Open in Studio** — and **⤓ FL export** — at exactly this placement.
+ids), `⏎` **Open in Studio** at exactly this placement.
 
 ### Discover
 
@@ -463,8 +463,14 @@ and pitch decoupled), canvas lanes, SYNC to the project BPM, undo/redo. A pair
 arrives aligned — bed stretched to the vocal, transposed by the card's shift,
 nudged by the stored offset, high-passed on a bass clash. Each lane has tempo,
 pitch, offset, gain, a three-band EQ, a duck under the vocal, fades and cuts,
-with grey ticks at the suggestion. **Render ▾** exports a WAV mastered to −14
-LUFS / −1 dBTP, stems per lane, or an **FL Studio session**.
+with grey ticks at the suggestion.
+
+**Exports are switched off for now** (the owner, 2026-12-30): Studio's
+**Render ▾** (WAV, stems per lane, FL Studio session), the dock's **Export ▾**
+(CSV, FL sessions) and the overlay's **⤓ FL export** are hidden by one switch,
+`EXPORTS_ON` in `frontend/src/features.js`. The routes, renderers and their
+tests stay (§5.11), so setting it to `true` and rebuilding brings them back as
+they were. A crate's own URL / JSON lists are not a mashup export and stay.
 
 ### ⚙ Settings drawer
 
@@ -1157,6 +1163,9 @@ partner. Never a tempo or key nobody printed.
 
 ### 5.11 Rendering and export
 
+Nothing in the app calls this while `EXPORTS_ON` is off (§3 Studio); the code
+and its tests are kept.
+
 - `render/dsp.py`: stretch and shift with **Rubber Band** (ffmpeg's filter)
   when available, else librosa's phase vocoder; fades, Butterworth filters and
   a three-band EQ by the Web Audio formulas.
@@ -1270,9 +1279,9 @@ What you *do* with a pair says something a star does not, so it is logged:
 | `skip` | the same, under 3 s | seconds |
 | `expand` | a dock card is opened | — |
 | `open_studio` | a pair is sent to Studio | — |
-| `render` | a WAV is bounced (Studio) | — |
-| `fl_export` | an FL session is exported (Studio; the dock's batch, one per pair) | — |
-| `export` | the dock's Export ▾ writes a pair list, one per pair | — |
+| `render` | a WAV is bounced (Studio); not written while exports are off (§3) | — |
+| `fl_export` | an FL session is exported (Studio; the dock's batch, one per pair); as above | — |
+| `export` | the dock's Export ▾ writes a pair list, one per pair; as above | — |
 | `hide` | a pair is hidden | — |
 | `compare` | no longer written (Compare was removed); old rows keep it | — |
 | `rate` | a star is set or taken back | stars, 0 = cleared |
@@ -1322,7 +1331,7 @@ Contexts: `dock`, `track_detail`, `studio`, `parts` (Library → Parts),
 | `analysis/` | `essentia_groups.py` (the analyser), `ml_models.py` (EffNet heads), `project.py` (payloads → `features`), `allin1_runner.py`, `structure.py` (the cut and per-section measurements), `phrases.py`, `hooks.py`, `quality.py`, `vocals.py`, `analyze.py` (shared tempo/key helpers), `decode.py`, `frames.py`, `registry.py` + `cache.py` (feature groups), `timeseries.py` (sidecars), `attributes.py`, `compare.py`, `threads.py` |
 | `matcher/` | `match.py`, `sections.py`, `section_score.py`, `patterns.py`, `harmony.py`, `alignment.py`, `phrase_align.py`, `effort.py`, `recipe.py`, `plan.py`, `compat.py`, `dedup.py`, `features.py`, `model_scorer.py`, `learning.py` (labels, ranker, blend, shadow gate, tick), `term_report.py`, `segment_match.py`, `overlay.py` (the ghost-slot overlay: every landing of a placement, priced) |
 | `render/` | `dsp.py`, `master.py`, `mixdown.py`, `session.py`, `exports.py` |
-| `frontend/src/` | `App.jsx`; `shell/` (`Sidebar` — the rail and `RETIRED_ROUTES`); `components/` (screens; `parts/` — the Library's Parts mode and its dock; `segments/` — the parts table and its filters; `AnalysisPanels.jsx` — the attribute picker, the analyser status; `pairs/pairModel.js`; `ui/primitives.jsx`); `hooks/`; `engine/` (`MashupEngine`, decode, grid); `api.js`, `events.js` (the pair-event buffer), `why.js` (the Why bar), `theme.js`, `attributes.js`; `public/soundtouch-processor.js` |
+| `frontend/src/` | `App.jsx`; `shell/` (`Sidebar` — the rail and `RETIRED_ROUTES`); `components/` (screens; `parts/` — the Library's Parts mode and its dock; `segments/` — the parts table and its filters; `AnalysisPanels.jsx` — the attribute picker, the analyser status; `pairs/pairModel.js`; `ui/primitives.jsx`); `hooks/`; `engine/` (`MashupEngine`, decode, grid); `api.js`, `events.js` (the pair-event buffer), `features.js` (what is switched off: exports), `why.js` (the Why bar), `theme.js`, `attributes.js`; `public/soundtouch-processor.js` |
 | `scripts/` | `bench_one_pass.py` (one pass over a folder, per stage, and the once-per-track check), `bench_allin1_models.py` (ensemble vs a fold), `bench_demucs_device.py` (stem separation on the GPU against the CPU, on one song), `db_report.py` (what the database holds, read-only), `ingest_urls.py` (a library from a list of links), `fetch_essentia_models.py`, `synth_library.py` (a seeded synthetic library with planted drop-in pairs, no audio), `bench_scale.py` (scoring, listing and API cost at 2k / 5k / 10k tracks), `sim_learning.py` (a synthetic listener judging through the dock while the learning loop retrains: NDCG@10 against the rules), `bench_overlay.py` (the overlay's payload cached and uncached, and planted phrase starts against the originals), `sim_import.py` (a batch import replayed on measured stage times: time to the first Drop-in pair, arrival order against partner-aware), `timing_gate_share.py` (the share of section pairings passing the timing gate at 25 / 40 / 60 ms, and stored phrase starts against hand marks; read-only), `storage_report.py` (disk per kind and per track, measured, and projected to another size), `dedup_report.py` (how the EffNet duplicate check splits a library; read-only) |
 | `tests/` | pytest suite, including frontend contract tests that read the JSX/CSS; `essentia_fake.py`; `ui/` — Playwright scripts run under Node: `ui_check.cjs` (no truncated text, and the screenshots), `library_perf.cjs` (first rows, filter, sort, scroll), `overlay_perf.cjs` (the overlay's draw time while dragging, and space-to-sound) |
 
@@ -1646,6 +1655,11 @@ Contexts: `dock`, `track_detail`, `studio`, `parts` (Library → Parts),
   lane control goes in `LANE_KEYS`, the engine's `setVoice`/`updateVoiceParams`,
   the mixdown clip and `render/session.LANE_KEYS` together, or snapshots, undo,
   the WAV or the FL folder silently drop it.
+- **Exports are hidden, not removed** (`features.js` `EXPORTS_ON`): every
+  button that writes a mashup to a file sits behind it, and the export events
+  stay in `models.PAIR_EVENTS` and `learning.BUILD_EVENTS`, so events already
+  logged keep teaching. Opening Studio carries the same weak-label weight, so
+  the loop loses no kind of signal while they are off.
 - **Studio's lane gain is linear**; the panel prints `20·log10(gain)` dB.
 - **Studio's lane tempo is the full mix's** (`laneBpmFor`), as everywhere else.
 - **Studio's WAV export sends the trim start as the offset**; `HEADER_W = 150`
