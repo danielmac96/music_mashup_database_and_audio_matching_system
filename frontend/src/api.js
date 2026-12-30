@@ -345,6 +345,17 @@ export const api = {
     return jsonFetch(`/api/mashups?${params}`);
   },
 
+  // Find a match: mashups to try for a genre, a tempo and an energy, each
+  // optional, and what this library can be asked for.
+  getSuggestOptions: () => jsonFetch("/api/mashups/suggest/options"),
+  getSuggestions: ({ genre = "", bpm = null, energy = "" } = {}) => {
+    const params = new URLSearchParams();
+    if (genre) params.set("genre", genre);
+    if (bpm != null) params.set("bpm", String(bpm));
+    if (energy) params.set("energy", energy);
+    return jsonFetch(`/api/mashups/suggest?${params}`);
+  },
+
   // Every stored section pairing of one song pair, best first — what a dock
   // card's ‹ ● ○ ○ › steps through. Enriched exactly like a listed row.
   getPairings: (vocalSongId, instSongId, comboType = "vocal_over_instrumental") =>

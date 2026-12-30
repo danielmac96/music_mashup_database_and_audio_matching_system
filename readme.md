@@ -237,8 +237,8 @@ React (Vite) ──fetch /api/*──► FastAPI routers ──► database/mode
 
 ## 3. Using the app
 
-A left **rail** of four destinations — **Library · Discover · Studio ·
-Queue** — each a symbol and a label, then the Library's saved views and
+A left **rail** of five destinations — **Library · Discover · Find a match ·
+Studio · Queue** — each a symbol and a label, then the Library's saved views and
 crates, the pipeline readout, and labelled utilities (**⌘ Search** ⌘K,
 **★ Keepers**, **? Help**, **⚙ Settings**, collapse; collapsed, each label is
 its tooltip). One **player bar** is shared by every screen. Segments, Analysis,
@@ -269,7 +269,7 @@ In Key wheel's 12 hues, lightened for the dark ground (`theme.camelotColor`).
 
 **Text is never cut off.** Labels, pills, card lines and menu items wrap or
 grow; the one sanctioned clip is a Library name at a narrow column, which
-shows in full on hover and keyboard focus. `tests/ui/ui_check.cjs` walks 10
+shows in full on hover and keyboard focus. `tests/ui/ui_check.cjs` walks 11
 screens at 1280×800 and 1920×1080 and lists any other clipped text
 (`tests/test_ui_overflow.py`; its `EXEMPT` list names each fallback).
 
@@ -431,6 +431,27 @@ that can export URLs / JSON / M3U). **Suggestions** seeds from your library, a
 crate or a link (Reciprocal Rank Fusion, §5.10); **◎ Shortlist the N that fill
 gaps**, then **Import**, is two clicks from suggestions to the pipeline.
 The app reads SoundCloud anonymously and never logs in or writes to it.
+
+### Find a match
+
+Say what you want to make and get a handful of mashups to try, without working
+down the pair dock: a **genre** (on either song; what the upload says or the
+style the analysis heard, matched by whole words, so *House* finds *Deep
+House* and *Rap* does not find *Trap*), a **tempo** (± 5 BPM, the vocal's or
+the bed's pulse when it plays at half or double time) and an **energy** (Chill
+/ Groovy / Peak time: the bed record's third of this library, and Peak time
+leaves out beds that land on an intro, outro or breakdown). Each can be
+**Any**. After the first **Suggest mashups**, changing one asks again.
+
+Suggestions are pairs already scored, in the dock's own *Easy first* order —
+the page filters, it never re-ranks — dealt six at a time (**Show 6 more**, up
+to 60), a song at most twice. A pair of songs you have judged on any of their
+sections, or hidden, is not suggested, nor is one still waiting for its stems.
+With fewer than six matches the list goes on with **close** ones, each missing
+exactly one thing, under a heading that says which. The cards, ratings, notes
+and player are the dock's. Keys: arrows move · space loop · `1–5` rate · `⏎`
+expand · `h` hide · double-click Studio. The brief is remembered per browser,
+and the list survives a trip to Studio.
 
 ### Studio
 
@@ -1181,6 +1202,13 @@ Each shape below is pinned by a contract test.
   ranked with. The Why bar (`frontend/src/why.js`) reads them: its parts add up
   to the row's stored total (`tests/test_why_bar.py` runs it under Node against
   the route).
+- **Find a match** (`GET /api/mashups/suggest?genre=&bpm=&energy=&limit=`,
+  `api/routes/mashups.suggest`): listing rows plus `near` — null for an exact
+  match, else the one thing it misses (`tempo` within 12 BPM, `energy`,
+  `genre`) — and `exact`, their count. The filters are `models.brief_sql`,
+  handed to `get_candidates_enriched` as `extra`. `GET
+  /api/mashups/suggest/options` is what this library can be asked for; a genre
+  it offers always finds something.
 - **Pair confidence** (`matcher/compat.py`): every pair row carries
   `confidence_tier` (`strong` ≥ 75th percentile, `good` ≥ 65, `maybe` ≥ 50,
   else `long_shot`, one tier down when the harmony is unsure) and `compat`
@@ -1246,8 +1274,8 @@ What you *do* with a pair says something a star does not, so it is logged:
 | `compare` | no longer written (Compare was removed); old rows keep it | — |
 | `rate` | a star is set or taken back | stars, 0 = cleared |
 
-Contexts: `dock`, `track_detail`, `studio`, `parts` (Library → Parts), and
-`mixes` on old rows.
+Contexts: `dock`, `track_detail`, `studio`, `parts` (Library → Parts),
+`match` (Find a match), and `mixes` on old rows.
 
 - **The frontend buffers** (`frontend/src/events.js`): `track()` pushes onto an
   in-memory list (capped at 400), flushed every 5 s with a `keepalive` fetch
@@ -1895,7 +1923,7 @@ table padded to 481,000 rows, as `bench_scale.py` does):
 | Library first rows after navigation | 930 / 675 / 743 ms (three loads) |
 | Library filter (5 queries) / sort (5 headers), median | 11 ms / 36 ms |
 | Scrolling 10,000 rows, 3 s at 120 px a frame | 181 frames, 1 over 25 ms (33 ms worst), 34 rows in the DOM |
-| Clipped text, 10 screens × 2 viewports (re-run 2026-12-30, 120 synthetic tracks) | 0 outside `EXEMPT` (253 before the fixes) |
+| Clipped text, 11 screens × 2 viewports (re-run 2026-12-30, 120 synthetic tracks) | 0 outside `EXEMPT` (253 before the fixes) |
 
 **Track detail's overlay** (Phase 4; synthetic, no Docker needed — the
 audition needs stems on disk):

@@ -143,7 +143,7 @@ def test_the_vocabulary_is_the_briefs(lib):
         "shown", "loop_play", "skip", "expand", "open_studio", "render",
         "fl_export", "export", "hide", "compare", "rate"}
     assert set(lib.PAIR_EVENT_CONTEXTS) == {
-        "dock", "track_detail", "studio", "parts", "mixes"}
+        "dock", "track_detail", "studio", "parts", "mixes", "match"}
 
 
 # ── The route ─────────────────────────────────────────────────────────────────
@@ -369,7 +369,7 @@ def test_the_frontend_vocabulary_matches_the_servers():
         text = path.read_text(encoding="utf-8")
         sent |= set(re.findall(r'\btrack(?:Each)?\(\s*"([a-z_]+)"', text))
         sent |= set(re.findall(r'context:\s*"([a-z_]+)"\s*[,}]', text)) & {
-            "dock", "track_detail", "studio", "parts", "mixes"}
+            "dock", "track_detail", "studio", "parts", "mixes", "match"}
     events_js = _read("events.js")
     sent |= set(re.findall(r'track\(\s*"([a-z_]+)"', events_js))
     sent |= {"skip", "loop_play"} if '"skip" : "loop_play"' in events_js else set()

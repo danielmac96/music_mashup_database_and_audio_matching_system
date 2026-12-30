@@ -70,7 +70,8 @@ def test_no_visible_text_is_truncated(tmp_path):
         # Every screen the app has: a new one is added to the walk and here.
         assert out["screens"] == [
             "library", "library-dock-expanded", "vocal-parts", "columns-attributes",
-            "track-detail", "track-overlay", "discover", "studio", "queue", "settings"]
+            "track-detail", "track-overlay", "discover", "match", "studio", "queue",
+            "settings"]
         assert not out["problems"], out["problems"][:20]
     finally:
         server.terminate()

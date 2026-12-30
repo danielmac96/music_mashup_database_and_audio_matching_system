@@ -13,6 +13,7 @@ from database.models import (
     RATED_FILTERS,
     get_conn,
     BPM_BANDS, ENERGY_BANDS, ERA_BANDS, VERDICTS, best_bed_per_vocal,
+    brief_options, brief_sql, songs_of_genre,
     candidate_filter_options, exclude_track, get_candidates_enriched,
     delete_pair_feedback, get_pair_feedback, hide_pair, include_track,
     list_hidden, unhide_pair,
@@ -401,6 +402,67 @@ def list_candidates(combo_type: str = "", min_score: float = 0.0,
     return {"count": len(rows), "candidates": rows,
             "max_per_song": max_per_song, "order": order,
             "adventure": adventure, "offset": offset, "tune": tune_base()}
+
+
+# Find a match (readme §3): how far from the asked tempo still counts as it, how
+# far a "close" suggestion may be, and how few exact matches bring those in.
+SUGGEST_BPM_TOL = 5.0
+SUGGEST_BPM_NEAR = 12.0
+SUGGEST_ENOUGH = 6
+
+
+@router.get("/suggest/options")
+def suggest_options() -> dict:
+    """What the Find a match page can offer from this library."""
+    return brief_options()
+
+
+@router.get("/suggest")
+def suggest(genre: str = "", bpm: Optional[float] = None, energy: str = "",
+            limit: int = 60) -> dict:
+    """Mashups to try for a brief: a genre (on either song), a tempo and an
+    energy (ENERGY_BANDS, the bed's), each optional. Vocal pairs with stems to
+    hear and no verdict yet, in the dock's own order; a song appears twice at
+    most.
+
+    Under SUGGEST_ENOUGH matches the list goes on with close ones, which miss
+    exactly ONE thing asked for, named in the row's `near`: "tempo" (within
+    SUGGEST_BPM_NEAR), then "energy", then "genre". An exact match has
+    `near` None; `exact` counts them."""
+    if bpm is not None and not (30 <= bpm <= 300):
+        raise HTTPException(status_code=400, detail="bpm must be in [30, 300]")
+    if energy and energy not in ENERGY_BANDS:
+        raise HTTPException(status_code=400,
+                            detail=f"energy must be one of {sorted(ENERGY_BANDS)}")
+    limit = max(1, min(limit, 100))
+    genre = genre.strip()[:100]
+    ids = songs_of_genre(genre) if genre else None
+
+    def find(miss: Optional[str], n: int) -> list:
+        tol = SUGGEST_BPM_NEAR if miss == "tempo" else SUGGEST_BPM_TOL
+        band = "" if miss == "energy" else energy
+        rows = get_candidates_enriched(
+            combo_type="vocal_over_instrumental", order="easy", limit=n,
+            max_per_song=2, energy=band,
+            extra=brief_sql(None if miss == "genre" else ids,
+                            None if bpm is None else (bpm - tol, bpm + tol),
+                            driving=band == "high"))
+        return [{**r, "near": miss} for r in rows]
+
+    rows = find(None, limit)
+    exact = len(rows)
+    asked = [k for k, on in (("tempo", bpm is not None), ("energy", energy),
+                             ("genre", genre)) if on]
+    # Something else must still be asked for, or "close" means "anything".
+    for miss in asked if len(asked) > 1 or asked == ["tempo"] else []:
+        short = SUGGEST_ENOUGH - len(rows)
+        if short <= 0:
+            break
+        have = {(r["vocal_song_id"], r["inst_song_id"]) for r in rows}
+        rows += [r for r in find(miss, len(rows) + short)
+                 if (r["vocal_song_id"], r["inst_song_id"]) not in have][:short]
+    rows = _with_reasons(_with_playback_terms(rows))
+    return {"candidates": rows, "exact": exact}
 
 
 @router.get("/filters")

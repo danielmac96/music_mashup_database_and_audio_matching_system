@@ -64,6 +64,14 @@ const SCREENS = [
     }
   }],
   ["discover", async (p) => { await rail(p, "Discover"); }],
+  ["match", async (p) => {
+    // Find a match: ask for anything, then open the first suggestion.
+    await rail(p, "Find a match");
+    const go = p.getByRole("button", { name: "Suggest mashups" });
+    if (await go.count()) { await go.click(); await p.waitForTimeout(900); }
+    const card = p.locator(".mf-list .pair-card").first();
+    if (await card.count()) { await card.click(); await p.waitForTimeout(400); }
+  }],
   ["studio", async (p) => { await rail(p, "Studio"); }],
   ["queue", async (p) => { await rail(p, "Queue"); }],
   ["settings", async (p) => {

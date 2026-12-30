@@ -10,6 +10,7 @@ import { scoredOptionOf } from "./components/pairs/pairModel";
 import { PlayerBar } from "./components/PlayerBar";
 import { TrackDetail } from "./components/TrackDetail";
 import { Discovery } from "./components/Discovery";
+import { MatchFinder } from "./components/MatchFinder";
 import { MixStudio } from "./components/MixStudio";
 import { HelpPanel } from "./components/HelpPanel";
 import { ScorePanel } from "./components/ScorePanel";
@@ -25,6 +26,7 @@ import { useLibraryGroups } from "./hooks/useLibraryGroups";
 import { useRatings } from "./hooks/useRatings";
 import { useAttributes } from "./hooks/useAttributes";
 import { usePairDock } from "./hooks/usePairDock";
+import { useMatchFinder } from "./hooks/useMatchFinder";
 import { usePairNotes } from "./hooks/usePairNotes";
 import { useFilterPresets } from "./hooks/useFilterPresets";
 import { usePlayer } from "./hooks/usePlayer";
@@ -284,6 +286,9 @@ export default function App() {
   const dock = usePairDock({
     selectedTrackId, role: dockRole, ratings, onOpenStudio: pairToStudio, player,
   });
+  // Find a match keeps its brief and its suggestions here, so coming back from
+  // Studio lands on the same list.
+  const finder = useMatchFinder({ active: route === "match", player });
   // A track's length, for the expanded pair card's section waveforms.
   const durationOf = useCallback(
     (id) => library.tracks.find((t) => t.id === id)?.duration_secs ?? null,
@@ -350,6 +355,8 @@ export default function App() {
   useEffect(() => {
     // The Library's docks and Studio route space themselves.
     if (route === "library" || route === "track" || route === "studio") return undefined;
+    // Find a match loops the pair its cursor is on.
+    if (route === "match") return undefined;
     const onKey = (e) => {
       const el = e.target;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA"
@@ -590,6 +597,12 @@ export default function App() {
             onRailSlot={setRailSlot}
             externalNav={discoverNav}
           />
+        )}
+        {route === "match" && (
+          <MatchFinder finder={finder} ratings={ratings} notes={notes} player={player}
+            durationOf={durationOf} onOpenStudio={pairToStudio}
+            onOpenLibrary={() => setRoute("library")}
+            keysOn={!settingsOpen && !helpOpen && !paletteOpen} />
         )}
         {route === "studio" && (
           <MixStudio
