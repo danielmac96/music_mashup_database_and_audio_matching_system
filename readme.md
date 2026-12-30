@@ -336,8 +336,10 @@ what the numbers cannot promise), measured harmony, bass clash, effort, the
   narrows the whole library to Drop-in pairs (§5.7).
 
 - Keys: `↑↓` move · `←→` step pairings · space loop · `1–5` rate and move on ·
-  `⏎` expand · double-click Studio · `V`/`B` solo · `h` hide ·
-  `q w e r t y u` tag **why** (for 8 s after a rating). Rating the star you already set clears the judgement.
+  `⏎` expand · `O` or double-click Studio · `V`/`B` solo · `h` hide ·
+  `q w e r t y u` tag **why** (for 8 s after a rating). Rating the star you already set clears the judgement. `Tab` in the track table goes straight to the pairs.
+  A double-click opens the pair its first click landed on, even when that click
+  opened the card and moved it (`PairCard.watchSecondClick`).
 - **Tier chips** (Strong / Good / Maybe / Long-shot) come from the API's
   `confidence_tier` and narrow what is fetched. **Filters** are six, all in SQL
   across the whole library: effort, genre, tempo, energy, rated and the key the
@@ -368,7 +370,7 @@ a note; **Open in Studio** is where the pair is shaped. Each card carries the
 **Why this pair** bar, read against the weights the live rows were scored
 with. Each side's filters and sort are kept between visits, like the Tracks
 view. Keys in the parts dock: `↑↓`, space, `1–5`, `[ ]` (next / previous, the
-loop following), `⏎`, `V`/`B` solo, esc. Reached also from Track
+loop following), `⏎`, `O` Studio, `V`/`B` solo, esc. Reached also from Track
 detail's per-section **Find beds ▸ / Find vocals ▸** and ⌘K. The mode and the
 selected part survive a trip to Studio.
 
@@ -453,7 +455,7 @@ sections, or hidden, is not suggested, nor is one still waiting for its stems.
 With fewer than six matches the list goes on with **close** ones, each missing
 exactly one thing, under a heading that says which. The cards, ratings, notes
 and player are the dock's. Keys: arrows move · space loop · `1–5` rate · `⏎`
-expand · `h` hide · double-click Studio. The brief is remembered per browser,
+expand · `h` hide · `O` or double-click Studio. The brief is remembered per browser,
 and the list survives a trip to Studio.
 
 ### Studio
@@ -461,7 +463,18 @@ and the list survives a trip to Studio.
 A multi-track DAW over any number of stems: SoundTouch worklet playback (tempo
 and pitch decoupled), canvas lanes, SYNC to the project BPM, undo/redo. A pair
 arrives aligned — bed stretched to the vocal, transposed by the card's shift,
-nudged by the stored offset, high-passed on a bass clash. Each lane has tempo,
+nudged by the stored offset, high-passed on a bass clash. **Both songs are laid
+in full**, with the suggested part highlighted and looping: slide a song under
+the highlight to try another moment, drag the highlight's edges on the ruler
+(or shift-drag a new one), press **L** to play the songs through and L again to
+loop the part. Clicking the ruler outside the highlight plays from there. A
+clip can still be trimmed by its edges, and **whole song** brings it back;
+**Append next** trims what is laid to its highlight so the next pair can follow.
+**The newest pair you
+open takes the timeline**; if the one before it was edited it goes to
+**Snapshots** first (the 10 latest, counted apart from your own 20), with **Go
+back to it** on the message. **Next pair** and **Append next** follow the list
+the pair came from: Find a match's suggestions, or the dock. Each lane has tempo,
 pitch, offset, gain, a three-band EQ, a duck under the vocal, fades and cuts,
 with grey ticks at the suggestion.
 
@@ -950,9 +963,9 @@ end, the bed under it by the same alignment (`vocal_play_end`,
 `bed_play_end`; None = the sections' ends, for a row without a window). Every
 listing row carries `vocal_play_start`, `bed_play_start`, `play_lead` and the
 two ends; both docks' loops cut their clips from them,
-Studio trims its two lanes to them (the lane offsets — and so the nudge — are
-unchanged: a trim moves no audio), and the FL session starts and ends both
-files there, with bar 1 on the window's first downbeat. Clicking a bar in the
+Studio lays both songs whole at the placement and highlights and loops the
+overlap of the spans (no trim, so the rest of each song is a drag away), and
+the FL session starts and ends both files there, with bar 1 on the window's first downbeat. Clicking a bar in the
 overlay plays from that bar to the sections' ends.
 
 **The ghost-slot overlay** (`matcher/overlay.py`; Track detail, §3). For one
@@ -1642,8 +1655,11 @@ their section indexes, or flags `sections_stale`, by the judgements' own rule.
   there too; a test checks every stored pairing's total comes back identical.
   Its caches are keyed by `_fingerprint` — a new input must be in it.
 - **One placement, played one way: `phrase_align.play_spans`.** The docks'
-  loop, Studio's lanes, the overlay and the FL session start
-  — and, with its phrase window, stop — a placed pairing's clips there. A
+  loop, Studio's highlight, the overlay and the FL session start
+  — and, with its phrase window, stop — a placed pairing's part there. In
+  Studio that is a highlight over two whole songs, never a trim
+  (`MixStudio.placementFor` → `loop`, `wholeSong`), and what loops under it is
+  sample for sample the span the other surfaces play. A
   window is a stretch of the placement (`best_window` takes the bed bar the
   placement puts under each vocal bar), never a second alignment; a new consumer reads the row's
   `vocal_play_start` / `bed_play_start`, never its own sum. A session treats a

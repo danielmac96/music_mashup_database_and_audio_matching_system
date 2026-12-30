@@ -2728,6 +2728,21 @@ input, select { font-family: inherit; }
 /* Trim grab zones on the clip edges: the canvas draws the grip, these own the
    cursor and the drag. */
 .lane-trim { position: absolute; top: 9px; bottom: 0; width: 8px; cursor: ew-resize; z-index: 2; }
+/* The highlighted part of the timeline, over every row. It never takes a click
+   from the lanes under it; only its two edges on the ruler do. */
+.studio-part {
+  position: absolute; top: 0; bottom: 0; z-index: 4; box-sizing: border-box; pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  border-left: 1.5px solid var(--accent); border-right: 1.5px solid var(--accent);
+}
+.studio-part.off { background: none; border-style: dashed; opacity: .6; }
+.part-edge {
+  position: absolute; top: 0; width: 10px; height: 26px; pointer-events: auto; cursor: col-resize;
+  background: var(--accent); border-radius: var(--r-chip); opacity: .85;
+}
+.part-edge.start { left: -5px; }
+.part-edge.end { right: -5px; }
+.part-edge:hover { opacity: 1; }
 /* One playhead over every row; `left` is HEADER_W plus the offset. */
 .studio-playhead {
   position: absolute; top: 0; bottom: 0; width: 1.5px; z-index: 5;
@@ -2799,10 +2814,10 @@ input, select { font-family: inherit; }
 
 .knob { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .knob.off { opacity: 0.5; }
-.knob-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.knob-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; min-width: 0; }
 .knob-label { font-size: 11.5px; color: var(--fg-2); }
 .knob-edited { font-size: 9.5px; color: var(--warn-soft); }
-.knob-value { margin-left: auto; font-size: 11px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.knob-value { margin-left: auto; font-size: 11px; color: var(--fg); text-align: right; }
 .knob-track { position: relative; height: 4px; border-radius: var(--r-chip); background: var(--line); }
 .knob-track input[type="range"] { position: absolute; inset: -8px 0; width: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .knob-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: var(--r-chip); background: var(--accent); }

@@ -88,6 +88,9 @@ const STORAGE_KEY = "mashup.studio.project.v1";
 // project so saving one cannot disturb what you are working on.
 const SNAPSHOT_KEY = "mashup.studio.snapshots.v1";
 const MAX_SNAPSHOTS = 20;
+// Kept on its own when another pair takes the timeline over. Counted apart, so
+// browsing pairs can never push out a snapshot you saved yourself.
+const MAX_AUTO_SNAPSHOTS = 10;
 
 let laneUid = 1;
 
@@ -99,9 +102,47 @@ const LANE_KEYS = ["songId", "stem", "offsetSec", "rate", "semitones", "gain",
   "fadeIn", "fadeOut", "hpHz", "lpHz", "eqLow", "eqMid", "eqHigh", "duckDb", "placedSec"];
 const laneState = (l) => Object.fromEntries(LANE_KEYS.map((k) => [k, l[k]]));
 
+/** The project as last saved, or null. */
+function storedProject() {
+  try {
+    const p = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    return p?.lanes?.length ? p : null;
+  } catch { return null; }
+}
+
 function readSnapshots() {
   try { return JSON.parse(localStorage.getItem(SNAPSHOT_KEY) || "[]"); } catch { return []; }
 }
+
+/** The newest of each kind: your own snapshots, and the automatic ones. */
+export function trimSnapshots(all) {
+  let mine = 0, auto = 0;
+  return all.filter((s) => (s.auto ? ++auto <= MAX_AUTO_SNAPSHOTS : ++mine <= MAX_SNAPSHOTS));
+}
+
+/** An arrangement as one comparable string: every lane's settings, the tempo
+ * and the loop, rounded past float noise. A key a lane never had reads as its
+ * neutral value, so an older saved project compares equal to itself. */
+export function arrangementSig(p) {
+  const num = (v, d = 0) => Math.round((v ?? d) * 1000) / 1000;
+  return JSON.stringify([num(p.projectBpm), p.loop ? [num(p.loop.start), num(p.loop.end)] : null,
+    (p.lanes || []).map((l) => [l.songId, l.stem, num(l.offsetSec), num(l.rate, 1), num(l.semitones),
+      num(l.gain, 0.8), Boolean(l.muted), num(l.clipStart), l.clipEnd == null ? null : num(l.clipEnd),
+      num(l.fadeIn), num(l.fadeOut), num(l.hpHz), num(l.lpHz),
+      num(l.eqLow), num(l.eqMid), num(l.eqHigh), num(l.duckDb)])]);
+}
+
+/** Is there work here that opening another pair would lose? Not when it is
+ * empty, exactly as it was opened (the pair opens the same way again), or
+ * already in a snapshot. */
+export function worthKeeping(p, snapshots = []) {
+  if (!p?.lanes?.length) return false;
+  const sig = arrangementSig(p);
+  return sig !== p.pairCtx?.opened && !snapshots.some((s) => arrangementSig(s) === sig);
+}
+
+const stampNow = () => new Date().toLocaleString([], { month: "short", day: "numeric",
+                                                      hour: "numeric", minute: "2-digit" });
 
 // Source BPM for a lane: the FULL MIX's tempo, whatever stem the lane plays.
 // A stem is the same recording, so it has the same tempo — but beat tracking on
@@ -541,6 +582,30 @@ export function placementFor(opt, vRate, bRate) {
   };
 }
 
+/** A placed lane with its WHOLE song in it: the placement's offset, no trim.
+ *
+ * Studio lays every song in full, so you can slide through it; the part the
+ * matcher suggests is the highlight (`loop`), never a cut. A trim moves no
+ * audio, so the highlighted part sounds exactly as the dock's loop does. */
+export const wholeSong = (side) => ({ offsetSec: side.offsetSec, clipStart: 0, clipEnd: null });
+
+/** The raw seconds of a lane's song that sit under the highlight, or null. */
+export function partOf(lane, range) {
+  if (!range) return null;
+  const { cs, ce } = clipRangeOf(lane);
+  const r = lane.rate || 1;
+  const a = Math.max(cs, (range.start - lane.offsetSec) * r);
+  const b = Math.min(ce, (range.end - lane.offsetSec) * r);
+  return b > a ? { start: a, end: b } : null;
+}
+
+/** A whole song cut to the highlight; a clip trimmed by hand stays as it is.
+ * What a sequence and a render need, where a lane cannot run on to its end. */
+export function cutTo(lane, range) {
+  const part = clipRangeOf(lane).trimmed ? null : partOf(lane, range);
+  return part ? { ...lane, clipStart: part.start, clipEnd: part.end } : lane;
+}
+
 // ── main component ────────────────────────────────────────────────────────────
 
 // The WAV mixdown's loudness target (render/master.py): streaming-safe, so a
@@ -548,7 +613,7 @@ export function placementFor(opt, vRate, bRate) {
 const MIXDOWN_LUFS = -14;
 
 export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
-                           onAppendNext = null,
+                           onAppendNext = null, nextFrom = "the pair list",
                            notes = null, onRated = null }) {
   const [tracks, setTracks] = useState([]);
   const [lanes, setLanes] = useState([]);
@@ -569,7 +634,12 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
   // Transport.
   const [position, setPosition] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [loop, setLoop] = useState(null);
+  // `loop` is the HIGHLIGHT: the stretch of the timeline the mashup is about.
+  // `loopOn` says whether playback stays inside it; switching that off keeps
+  // the highlight, so L brings the same part back.
+  const [loop, setLoopRange] = useState(null);
+  const [loopOn, setLoopOn] = useState(true);
+  const setLoop = useCallback((range) => { setLoopRange(range); setLoopOn(true); }, []);
 
   const [picker, setPicker] = useState(false);
   const [pickerSearch, setPickerSearch] = useState("");
@@ -778,7 +848,8 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
     return vocal && bed ? { vocal, bed } : null;
   }, [lanes, pairCtx]);
 
-  /** Snap both lanes onto one suggested overlay: move, trim, loop.
+  /** Snap both songs onto one suggested overlay: move them, highlight the part
+   * and loop it. Both stay whole, so the rest of each song is a drag away.
    *
    * Deliberately leaves the transport alone — clicking a second pill while the
    * first is looping should move you to it, not stop the music, the same way
@@ -790,11 +861,11 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
     if (!vocal || !bed || !usableOption(opt)) return;
 
     const place = placementFor(opt, vocal.rate, bed.rate);
-    patchLane(vocal.id, place.vocal);
+    patchLane(vocal.id, wholeSong(place.vocal));
     // The best transpose belongs to the SECTION pair: another chorus over
     // another drop can want another shift, so a pill carries its own.
     patchLane(bed.id, opt.semitone_shift != null
-      ? { ...place.bed, semitones: opt.semitone_shift } : place.bed);
+      ? { ...wholeSong(place.bed), semitones: opt.semitone_shift } : wholeSong(place.bed));
     setLoop(place.loop);
     // The playhead goes to the loop head, which is later than base when the
     // bed is nudged in: parked at base it would sit outside the loop and jump.
@@ -879,7 +950,7 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
     if (structural) engine.refresh();
   }, [lanes, gainFor]);
 
-  useEffect(() => { engineRef.current?.setLoop(loop); }, [loop]);
+  useEffect(() => { engineRef.current?.setLoop(loopOn ? loop : null); }, [loop, loopOn]);
 
   // ── lane moves ported from Audition ─────────────────────────────────────
   // Audition's "match key to the other deck" and "align downbeats" were its two
@@ -924,9 +995,9 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
     toast("Lane reset");
   };
 
-  const clearTrim = (lane) => {
+  const wholeLane = (lane) => {
     patchLane(lane.id, { clipStart: 0, clipEnd: null });
-    toast("Trim cleared — playing the whole stem");
+    toast("The whole song is back");
   };
 
   /** Lay out a saved arrangement — the restored project or a snapshot — in
@@ -948,11 +1019,10 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
       setPairCtx(null); setActiveOptionKey(null);
     }
     if (saved.loop?.end > saved.loop?.start) {
-      setLoop(saved.loop);
+      setLoop(saved.loop); setLoopOn(saved.loopOn !== false);
       if (saved.loopBars) setLoopBars(saved.loopBars);
-      // Open on the audio rather than on bar 1. A timing pill trims its lanes
-      // to a section two minutes in, so a viewport left at 0 restores to what
-      // looks like an empty project.
+      // Open on the highlight rather than on bar 1: the part can sit two
+      // minutes into the songs.
       setPosition(saved.loop.start);
       engineRef.current?.seek(saved.loop.start);
       setViewStart(Math.max(0, saved.loop.start - 2));
@@ -990,7 +1060,8 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
 
   /** Add a matcher-scored layer, placed against the lane it was scored with:
    * its section lands where that lane's paired section plays, nudged by the
-   * stored alignment, and its key follows the transpose already applied there. */
+   * stored alignment, and its key follows the transpose already applied there.
+   * The whole song is laid; the toast says where its part lands. */
   const addLayer = useCallback((kind, c) => {
     const ls = lanesRef.current;
     const anchor = kind === "vocals" ? ls.find((l) => l.stem !== "vocals")
@@ -1004,26 +1075,29 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
     const rate = (projectBpm && bpm && syncRateFor(bpm, projectBpm)) || 1;
     const off = c.alignment_offset ?? 0;
     const shift = c.semitone_shift ?? 0;
-    let offsetSec, semitones, clipStart, clipEnd;
+    let offsetSec, semitones, partAt;
     if (kind === "vocals") {
       // anchor is the bed: the candidate's bed section, as placed on the timeline
       const bedAt = anchor.offsetSec + (c.inst_section_start ?? 0) / (anchor.rate || 1);
-      offsetSec = bedAt - off - (c.vocal_section_start ?? 0) / rate;
+      partAt = bedAt - off;
+      offsetSec = partAt - (c.vocal_section_start ?? 0) / rate;
       // The bed already carries a transpose; the new vocal moves by what the
       // matcher would have moved the bed, the other way.
       semitones = (anchor.semitones || 0) - shift;
-      clipStart = c.vocal_section_start; clipEnd = c.vocal_section_end;
     } else {
       const vocAt = anchor.offsetSec + (c.vocal_section_start ?? 0) / (anchor.rate || 1);
-      offsetSec = vocAt + off - (c.inst_section_start ?? 0) / rate;
+      partAt = vocAt + off;
+      offsetSec = partAt - (c.inst_section_start ?? 0) / rate;
       semitones = (anchor.semitones || 0) + shift;
-      clipStart = c.inst_section_start; clipEnd = c.inst_section_end;
     }
-    addLane(track, stem, { offsetSec, rate, semitones, clipStart, clipEnd,
+    addLane(track, stem, { offsetSec, rate, semitones,
       gain: kind === "vocals" ? 0.75 : 0.7, synced: Boolean(projectBpm && bpm) });
     setPicker(false);
-    toast(`Layered ${track.title} — ${c.reason || "placed at the scored section"}`);
-  }, [tracks, projectBpm, addLane]);
+    const label = kind === "vocals" ? c.vocal_section_label : c.inst_section_label;
+    const inside = loop && partAt < loop.end - 1 && partAt > loop.start - 1;
+    toast(`Layered ${track.title}: its ${label || "matched part"} lands at ${fmtTime(Math.max(0, partAt))}`
+      + (loop && !inside ? ", outside the highlighted part" : ""));
+  }, [tracks, projectBpm, addLane, loop]);
 
   // ── undo / redo ─────────────────────────────────────────────────────────
   // Over the arrangement (every lane's laneState and the project tempo), not
@@ -1101,7 +1175,9 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
     // restoring the previous project first would only be thrown away. A single
     // track is added to the existing project, so that one still restores.
     const s = seedAtMount.current;
-    if (s?.vocalId != null && s?.instId != null) { setRestored(true); return; }
+    // Saving stays off until that pair is laid, so the stored project is still
+    // there to be kept in Snapshots (keepPrevious).
+    if (s?.vocalId != null && s?.instId != null) return;
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null"); } catch { /* corrupt */ }
     if (!saved?.lanes?.length) { setRestored(true); return; }
@@ -1121,13 +1197,43 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
         // timing pill but no loop is claiming a state it does not have. It was
         // never persisted before, so a shift-dragged loop was lost on reload
         // too; the pills just made that visible.
-        projectBpm, snapMode, pairCtx, activeOptionKey, loop, loopBars,
+        projectBpm, snapMode, pairCtx, activeOptionKey, loop, loopOn, loopBars,
         lanes: lanes.map(laneState),
       };
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(payload)); } catch { /* full */ }
     }, 400);
     return () => clearTimeout(t);
-  }, [lanes, projectBpm, snapMode, restored, pairCtx, activeOptionKey, loop, loopBars]);
+  }, [lanes, projectBpm, snapMode, restored, pairCtx, activeOptionKey, loop, loopOn, loopBars]);
+
+  /** Before another pair replaces the timeline: an edited arrangement goes to
+   * Snapshots, with a way straight back. Studio unmounts when you leave it, so
+   * the one being replaced is often the STORED project, not lanes on screen. */
+  const keepPrevious = () => {
+    const prev = restored ? { projectBpm, snapMode, loop, loopOn, loopBars, pairCtx, activeOptionKey,
+                              lanes: lanesRef.current.map(laneState) } : storedProject();
+    if (!worthKeeping(prev, readSnapshots())) return;
+    const names = prev.lanes.map((l) => tracks.find((t) => t.id === l.songId)?.title).filter(Boolean);
+    const snap = { ...prev, auto: true, at: Date.now(),
+                   name: `${[...new Set(names)].join(" + ") || "mix"} · ${stampNow()}` };
+    try {
+      writeSnapshots(trimSnapshots([snap, ...readSnapshots()]));
+      toast("Your last mix is kept in Snapshots", {
+        label: "Go back to it", onClick: () => loadSnapshotRef.current?.(snap) });
+    } catch {
+      toast("Could not keep your last mix: this browser's storage is full");
+    }
+  };
+
+  // The arrangement as a pair arrived, once both lanes are laid. It lives on
+  // the pair, so it is kept with the project and with its snapshots, and says
+  // whether anything has been changed since (worthKeeping).
+  const markOpened = useRef(false);
+  useEffect(() => {
+    if (!markOpened.current || lanes.length < 2 || !pairCtx) return;
+    markOpened.current = false;
+    const opened = arrangementSig({ projectBpm, loop, lanes });
+    setPairCtx((c) => (c ? { ...c, opened } : c));
+  }, [lanes, projectBpm, loop, pairCtx]);
 
   // ── Discover hand-off — what the Audition tab used to be (T4.1) ─────────
   // Open on one pair: vocal over bed, bed conformed to the vocal's tempo and
@@ -1136,9 +1242,11 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
   const seededFor = useRef(null);
 
   /** Lay pairs back to back on one timeline — "Append next" from the dock. Each pair is placed exactly as its
-   * timing option places it (placementFor), trimmed to its sections, then
-   * shifted so it starts where the previous one ended. Everything is synced to
-   * one project tempo: the first pair's vocal, or the project's when appending. */
+   * timing option places it (placementFor), trimmed to its part, then shifted
+   * so it starts where the previous one ended. A sequence needs cuts, so the
+   * whole songs already laid are trimmed to the highlight first — drag a clip's
+   * edge to reach the rest of its song. Everything is synced to one project
+   * tempo: the first pair's vocal, or the project's when appending. */
   const layPairs = useCallback((pairs, append) => {
     const resolved = pairs.map((p) => ({
       p, v: tracks.find((t) => t.id === p.vocalId), b: tracks.find((t) => t.id === p.instId),
@@ -1151,11 +1259,14 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
     }
     let cursor = 0;
     if (append) {
-      for (const l of lanesRef.current) {
+      const laid = lanesRef.current.map((l) => cutTo(l, loop));
+      setLanes(laid);
+      for (const l of laid) {
         const end = l.offsetSec + ((l.clipEnd ?? l.rawDur ?? 0) / (l.rate || 1));
         cursor = Math.max(cursor, end);
       }
     } else {
+      keepPrevious();
       engineRef.current?.stop();
       for (const l of lanesRef.current) engineRef.current?.removeVoice(l.id);
       setLanes([]); setSoloId(null); setCross(0.5);
@@ -1195,7 +1306,7 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
     toast(append ? "Appended the next pair after the arrangement"
       : `${resolved.length} mashup${resolved.length === 1 ? "" : "s"} laid back to back at ${bpm} BPM`);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tracks, projectBpm, addLane]);
+  }, [tracks, projectBpm, addLane, loop]);
 
   useEffect(() => {
     if (!tracks.length || !seed?.chain?.length) return;
@@ -1241,7 +1352,13 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
 
     const vTrack = tracks.find((t) => t.id === seed.vocalId);
     const bTrack = tracks.find((t) => t.id === seed.instId);
-    if (!vTrack || !bTrack) { toast("Those tracks are not in the library"); return; }
+    if (!vTrack || !bTrack) {
+      toast("Those tracks are not in the library");
+      // Nothing to open: what was being worked on comes back instead.
+      if (!restored) { const p = storedProject(); if (p) applyProject(p, tracks); setRestored(true); }
+      onSeedConsumed?.();
+      return;
+    }
 
     const vStem = vTrack.stems?.vocals ? "vocals" : "full";
     const bStem = bTrack.stems?.instrumental ? "instrumental" : "full";
@@ -1255,7 +1372,7 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
 
     // Line the two chosen sections up on the same project instant. When the row
     // handed over its full section pair we place through placementFor, so the
-    // arrival is trimmed, looped and bar-nudged exactly like clicking its pill
+    // arrival is highlighted, looped and bar-nudged exactly like clicking its pill
     // — the seeded option IS the first pill. A seed carrying only section
     // STARTS (an older sender, or a pair with no analysed sections) falls back
     // to the plain "both starts on the same instant" placement.
@@ -1265,6 +1382,9 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
     const bAt = (seed.instSectionStart ?? 0) / bRate;
     const base = place ? place.base : Math.max(vAt, bAt);
 
+    // The newest pair takes the timeline; an edited one before it is kept.
+    keepPrevious();
+    markOpened.current = true;
     engineRef.current?.stop();
     for (const l of lanesRef.current) engineRef.current?.removeVoice(l.id);
     setLanes([]);
@@ -1281,15 +1401,11 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
                  bedHighpass: seed.recipe?.bed_highpass_hz ?? 0 });
     setActiveOptionKey(seeded ? optionKey(seeded) : null);
 
-    addLane(vTrack, vStem, { offsetSec: place ? place.vocal.offsetSec : base - vAt,
-                             clipStart: place ? place.vocal.clipStart : 0,
-                             clipEnd: place ? place.vocal.clipEnd : null,
+    addLane(vTrack, vStem, { ...wholeSong(place ? place.vocal : { offsetSec: base - vAt }),
                              rate: vRate, semitones: 0,
                              gain: seed.recipe?.vocal_lane_gain ?? 0.85,
                              synced: Boolean(bpm && vBpm), colorIdx: 0 });
-    addLane(bTrack, bStem, { offsetSec: place ? place.bed.offsetSec : base - bAt,
-                             clipStart: place ? place.bed.clipStart : 0,
-                             clipEnd: place ? place.bed.clipEnd : null,
+    addLane(bTrack, bStem, { ...wholeSong(place ? place.bed : { offsetSec: base - bAt }),
                              rate: bRate,
                              semitones: seed.semitoneShift ?? 0,
                              // The recipe's level and bass-clash high-pass.
@@ -1384,33 +1500,36 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
     setSnapshots(all);
   };
   const saveSnapshot = useCallback(() => {
-    const stamp = new Date().toISOString().slice(0, 16).replace("T", " ");
+    const stamp = stampNow();
     const payload = {
       name: `${lanesRef.current.map((l) => l.title).join(" + ") || "empty"} · ${stamp}`,
-      at: Date.now(), projectBpm, snapMode, loop, loopBars, pairCtx, activeOptionKey,
+      at: Date.now(), projectBpm, snapMode, loop, loopOn, loopBars, pairCtx, activeOptionKey,
       lanes: lanesRef.current.map(laneState),
     };
     try {
-      const all = [payload, ...readSnapshots()].slice(0, MAX_SNAPSHOTS);
+      const all = trimSnapshots([payload, ...readSnapshots()]);
       writeSnapshots(all);
       toast(`Snapshot saved — ${all.length} kept`);
     } catch {
       toast("Could not save the snapshot — this browser's storage is full");
     }
-  }, [projectBpm, snapMode, loop, loopBars, pairCtx, activeOptionKey]);
+  }, [projectBpm, snapMode, loop, loopOn, loopBars, pairCtx, activeOptionKey]);
 
   // A snapshot replaces the arrangement on screen. The live project is not
-  // lost by accident: it is snapshotted first unless it is empty.
+  // lost by accident: work not kept anywhere else is snapshotted first.
   const loadSnapshot = useCallback((snap) => {
-    if (lanesRef.current.length) {
-      const stamp = new Date().toISOString().slice(0, 16).replace("T", " ");
-      const auto = { name: `before loading · ${stamp}`, at: Date.now(), projectBpm, snapMode,
-        loop, loopBars, pairCtx, activeOptionKey, lanes: lanesRef.current.map(laneState) };
-      try { writeSnapshots([auto, ...readSnapshots()].slice(0, MAX_SNAPSHOTS)); } catch { /* full */ }
+    const live = { projectBpm, snapMode, loop, loopOn, loopBars, pairCtx, activeOptionKey,
+                   lanes: lanesRef.current.map(laneState) };
+    if (worthKeeping(live, readSnapshots())) {
+      const auto = { ...live, auto: true, name: `before loading · ${stampNow()}`, at: Date.now() };
+      try { writeSnapshots(trimSnapshots([auto, ...readSnapshots()])); } catch { /* full */ }
     }
     const n = applyProject(snap, tracks);
     toast(n ? `Loaded “${snap.name}”` : "None of that snapshot's tracks are in the library any more");
-  }, [applyProject, tracks, projectBpm, snapMode, loop, loopBars, pairCtx, activeOptionKey]);
+  }, [applyProject, tracks, projectBpm, snapMode, loop, loopOn, loopBars, pairCtx, activeOptionKey]);
+
+  const loadSnapshotRef = useRef(null);
+  loadSnapshotRef.current = loadSnapshot;
 
   const deleteSnapshot = useCallback((at) => {
     try { writeSnapshots(readSnapshots().filter((x) => x.at !== at)); } catch { /* ignore */ }
@@ -1502,12 +1621,40 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
   // Audition looped 1/2/4/8 bars per deck; here the loop is the project's, so
   // the length is a project setting. Clicking the armed length disarms it.
   const toggleLoopBars = (bars) => {
-    if (loop && bars === loopBars) { setLoop(null); return; }
+    if (loop && loopOn && bars === loopBars) { setLoopOn(false); return; }
     if (!projectBpm) { toast("Set a project BPM first"); return; }
     const bar = (60 / projectBpm) * 4;
     const start = Math.round(position / bar) * bar;
     setLoopBars(bars);
     setLoop({ start, end: start + bars * bar });
+  };
+  // L and the Loop button: stay inside the highlight, or play the songs through.
+  const toggleLoop = () => {
+    if (loop) setLoopOn((on) => !on);
+    else toggleLoopBars(loopBars);
+  };
+  // Drag an edge of the highlight; it clicks onto the project's grid (alt: free).
+  const handlePartDown = (e, edge) => {
+    e.preventDefault(); e.stopPropagation();
+    const from = loop;
+    const startX = e.clientX;
+    const grid = projectBpm && snapMode !== "off" ? (60 / projectBpm) * (snapMode === "bar" ? 4 : 1) : 0;
+    const onMove = (me) => {
+      let t = from[edge] + (me.clientX - startX) / pps;
+      if (grid && !me.altKey) {
+        const near = Math.round(t / grid) * grid;
+        if (Math.abs(near - t) <= SNAP_PX / pps) t = near;
+      }
+      setLoopRange(edge === "start"
+        ? { ...from, start: Math.max(0, Math.min(t, from.end - MIN_CLIP_SECS)) }
+        : { ...from, end: Math.max(t, from.start + MIN_CLIP_SECS) });
+    };
+    const onUp = () => {
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", onUp);
+    };
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
   };
 
   // Ruler: click/drag scrub; shift-drag sets the loop.
@@ -1529,7 +1676,14 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
       document.addEventListener("mouseup", onUp);
       return;
     }
-    seekTo(posAt(e));
+    // Outside the highlight means "play from here": looping would pull the
+    // playhead straight back, so it goes off (L turns it on again).
+    const at = posAt(e);
+    if (loop && loopOn && (at < loop.start || at >= loop.end)) {
+      setLoopOn(false);
+      engineRef.current?.setLoop(null);
+    }
+    seekTo(at);
     const onMove = (me) => seekTo(posAt(me));
     const onUp = () => {
       document.removeEventListener("mousemove", onMove);
@@ -1656,7 +1810,7 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
         e.preventDefault();
         onNextPair();
       } else if (e.key === "l" || e.key === "L") {
-        toggleLoopBars(loopBars);
+        toggleLoop();
       } else if (e.key === "[" || e.key === "]") {
         // Cycle the suggested overlays. The whole point of the pills is that
         // comparing four timings costs four keypresses, not four drags.
@@ -1689,7 +1843,8 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
   }, [laneCountText, lanes.length, locked, projectBpm, onStatus]);
 
   // ── export ──────────────────────────────────────────────────────────────
-  const clipFor = mixdownClip;
+  // A render is the mashup, not two whole songs: cut to the highlight.
+  const clipFor = (l) => mixdownClip(cutTo(l, loop));
   const handleExport = async () => {
     const clips = lanes.filter((l) => !l.muted && l.gain > 0).map(clipFor);
     if (clips.length === 0) { toast("Nothing audible to export"); return; }
@@ -1947,10 +2102,12 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
     if (edge === "start") patchLane(l.id, { clipStart: Math.max(0, cs - bar) });
     else patchLane(l.id, { clipEnd: Math.min(rawDur, ce + bar) });
   };
-  // ⟷ section: trim to the whole section the clip's middle sits in.
+  // ⟷ section: trim to the section under the highlight's middle (the clip's own
+  // middle when nothing of it is highlighted).
   const useSection = (l) => {
     const { cs, ce } = clipRangeOf(l);
-    const mid = (cs + ce) / 2;
+    const part = partOf(l, loop) || { start: cs, end: ce };
+    const mid = (part.start + part.end) / 2;
     const sec = (l.sections || []).find((x) => x.start_sec <= mid && mid < x.end_sec);
     if (!sec) { toast("No section here — analyze the track for its structure"); return; }
     patchLane(l.id, { clipStart: sec.start_sec, clipEnd: sec.end_sec });
@@ -1963,11 +2120,13 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
     if (!vocalLane || !bedLane || !sessionPair) return null;
     if (sessionPair.vocalId !== vocalLane.songId || sessionPair.instId !== bedLane.songId) return null;
     const one = (l, role) => {
-      const { cs, ce } = clipRangeOf(l);
+      const { cs, ce, trimmed } = clipRangeOf(l);
       return { role, rate: l.rate, semitones: l.semitones, gain: l.gain,
                fade_in: l.fadeIn || 0, fade_out: l.fadeOut || 0,
                hp_hz: l.hpHz || 0, lp_hz: l.lpHz || 0, ...clipMix(l),
-               ...(ce > cs ? { clip_start: cs, clip_end: ce } : {}),
+               // A whole song carries no trim: the session then cuts at the
+               // pair's own play span.
+               ...(trimmed ? { clip_start: cs, clip_end: ce } : {}),
                // The session lines both sections up on their first downbeat,
                // which is the matcher's measured offset: what it is told is
                // how far you moved the bed off that.
@@ -1998,7 +2157,7 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
 
   // ✕ clear, with Undo: the arrangement is kept as it was and laid back.
   const clearWithUndo = () => {
-    const kept = { projectBpm, snapMode, loop, loopBars, pairCtx, activeOptionKey,
+    const kept = { projectBpm, snapMode, loop, loopOn, loopBars, pairCtx, activeOptionKey,
                    lanes: lanesRef.current.map(laneState) };
     clearProject();
     toast("Project cleared", {
@@ -2048,8 +2207,8 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
         )}
         {pairCtx?.tier && <TierBadge tier={pairCtx.tier} />}
         {pairCtx?.pct != null && <span className="mono muted">{(pairCtx.pct * 100).toFixed(1)}%</span>}
-        {loop && isPlaying && (
-          <span className="studio-looping mono"><span className="dot pulse" />looping {loopBars} bars</span>
+        {loop && loopOn && isPlaying && (
+          <span className="studio-looping mono"><span className="dot pulse" />looping the highlight</span>
         )}
         <span className="grow" />
         <button className="ui-btn" onClick={() => { setPicker(true); setPickerSearch(""); }}>＋ Add</button>
@@ -2152,11 +2311,14 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
             <button key={o} className={snapMode === o ? "on" : ""} onClick={() => setSnapMode(o)}>{o}</button>
           ))}
         </div>
+        <button className={`ui-btn${loop && loopOn ? " on" : ""}`} onClick={toggleLoop} aria-pressed={Boolean(loop && loopOn)}
+          title={loop ? "Loop the highlighted part (L); off plays the songs through"
+            : `Loop ${loopBars} bars at the playhead (L)`}>⟲ Loop</button>
         <div className="d-seg" role="group" aria-label="Loop bars">
           {[1, 2, 4, 8].map((n) => (
-            <button key={n} className={loop && loopBars === n ? "on" : ""}
+            <button key={n} className={loop && loopOn && loopBars === n && Math.abs((loop.end - loop.start) - n * 240 / (projectBpm || 120)) < 0.05 ? "on" : ""}
               onClick={() => toggleLoopBars(n)}
-              title={`${n}-bar loop at the playhead (L) — again to clear · shift-drag the ruler for a custom loop`}>
+              title={`Highlight and loop ${n} bar${n === 1 ? "" : "s"} at the playhead · shift-drag the ruler for any length`}>
               {n}
             </button>
           ))}
@@ -2202,7 +2364,7 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
 
       {/* ── timing options ──
           The overlays the matcher suggested for this pair. Each one moves both
-          lanes onto that moment, trims them to it and loops it, so comparing
+          songs onto that moment, highlights it and loops it, so comparing
           four ideas is four clicks. A pill shows the verdict of the star that
           pairing has; the star itself is in the panel ("Rate this mashup"). */}
       {pairCtx && timingOptions.length > 0 && (
@@ -2240,15 +2402,15 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
       <div className="studio-left">
       {/* ── timeline ──
           Four rows on ONE axis: the ruler, the lanes and the bar grid, with a
-          single playhead crossing all of them. Both songs stay loaded in full —
-          the suggestion is a REGION over each, not a cut. */}
+          single playhead crossing all of them. Both songs stay laid in full —
+          the suggestion is the HIGHLIGHT over them, not a cut. */}
       <div className="studio-timeline" ref={viewRef}>
         <div className="studio-grid">
           <div className="studio-corner">
             <span className="caps">Bars</span>
           </div>
           <div className="studio-ruler" onMouseDown={handleRulerDown}
-            title="Click/drag to scrub · shift-drag to set a loop">
+            title="Click/drag to scrub · shift-drag to highlight and loop a part">
             <canvas ref={rulerRef} />
           </div>
 
@@ -2324,7 +2486,7 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
 
           {lanes.length === 0 && (
             <div className="studio-empty">
-              <div className="step"><span className="n">1</span> Open a pair from the dock (⏎ on a card), or <b>＋ Add</b> a vocal from one song and an instrumental from another.</div>
+              <div className="step"><span className="n">1</span> Open a pair: double-click its card, or press O on it, or <b>＋ Add</b> a vocal from one song and an instrumental from another.</div>
               <div className="step"><span className="n">2</span> <b>SYNC</b> a lane to conform it to the project BPM, then drag clips — downbeats click onto the bar grid (alt moves freely).</div>
               <div className="step"><span className="n">3</span> <span className="kbd">space</span> play · <span className="kbd">←</span><span className="kbd">→</span> nudge a beat (shift: a bar) · <span className="kbd">L</span> loop · Render when it slaps.</div>
             </div>
@@ -2335,13 +2497,28 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
                 <span className="caps">Bar grid</span>
               </div>
               <div className="studio-bargrid" onMouseDown={handleRulerDown}
-                title="Click/drag to scrub · shift-drag to set a loop">
+                title="Click/drag to scrub · shift-drag to highlight and loop a part">
                 <canvas ref={barGridRef} />
               </div>
             </>
           )}
         </div>
 
+        {/* The highlight: the part of the songs the mashup is about. Slide a song
+            under it, or drag its edges on the ruler. */}
+        {loop && lanes.length > 0 && (() => {
+          const x0 = (loop.start - viewStart) * pps, x1 = (loop.end - viewStart) * pps;
+          const l = Math.max(0, x0), r = Math.min(viewW, x1);
+          if (r <= l) return null;
+          return (
+            <div className={`studio-part${loopOn ? "" : " off"}`} style={{ left: HEADER_W + l, width: r - l }}>
+              {x0 >= 0 && <span className="part-edge start" title="Drag to change where the highlighted part starts"
+                onMouseDown={(e) => handlePartDown(e, "start")} />}
+              {x1 <= viewW && <span className="part-edge end" title="Drag to change where the highlighted part ends"
+                onMouseDown={(e) => handlePartDown(e, "end")} />}
+            </div>
+          );
+        })()}
         {/* One playhead over every row, at exactly the gutter width. */}
         {playheadX >= 0 && playheadX <= viewW && lanes.length > 0 && (
           <div className="studio-playhead" style={{ left: HEADER_W + playheadX }}>
@@ -2367,14 +2544,14 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
         moveLane={moveLane} removeLane={removeLane} soloId={soloId} setSoloId={setSoloId}
         referenceLane={referenceLane} matchKeyToReference={matchKeyToReference}
         alignLaneToGrid={alignLaneToGrid} resetLane={resetLaneTo} resetAll={resetAll} dirty={dirty}
-        trimOf={clipRangeOf} syncRateFor={syncRateFor} onExtend={extendLane} onSection={useSection}
+        trimOf={(l) => ({ ...clipRangeOf(l), part: partOf(l, loop) })} syncRateFor={syncRateFor} onExtend={extendLane} onSection={useSection} onWhole={wholeLane}
         cross={cross} setCross={setCross}
         buildRating={rateTarget ? optionRatings[rateTarget.key] ?? null : null}
         ratesWhat={rateTarget?.name ?? null}
         onRateBuild={rateTarget ? rateMix : null}
         onSaveSnapshot={saveSnapshot} snapshots={snapshots} onLoadSnapshot={loadSnapshot}
         onDeleteSnapshot={deleteSnapshot}
-        onNextPair={onNextPair} onAppendNext={onAppendNext}
+        onNextPair={onNextPair} onAppendNext={onAppendNext} nextFrom={nextFrom}
         pairNote={notes && pairCtx && activeOption ? {
           value: notes.noteOf(notePair),
           save: (n) => notes.save(notePair, n),
@@ -2384,7 +2561,7 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
 
       <div className="studio-keys mono">
         space play · ←/→ nudge a beat (shift: a bar) · m mute · s solo · ⌘Z undo · ⏎ next pair · del remove ·
-        [ ] timings · L loop · wheel pans, ctrl+wheel zooms · alt+click a beat line sets bar 1
+        [ ] timings · L loop the highlight · wheel pans, ctrl+wheel zooms · alt+click a beat line sets bar 1
       </div>
 
       {/* ── track picker ── */}

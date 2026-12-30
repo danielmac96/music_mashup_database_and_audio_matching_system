@@ -62,33 +62,36 @@ function Knob({ label, value, min, max, step, suggest = null, format, hint,
   );
 }
 
-// "Uses": the whole song as its sections, with the span this clip plays
-// outlined — and the moves that change it without a drag.
-function Uses({ lane, trim, onExtend, onSection }) {
+// "Uses": the whole song as its sections, with the part under the highlight
+// outlined (the clip itself when none of it is) — and the moves that trim it.
+function Uses({ lane, trim, onExtend, onSection, onWhole }) {
   const dur = trim.rawDur;
   if (!dur) return null;
   const at = (s) => `${(100 * s) / dur}%`;
+  const shown = trim.part || { start: trim.cs, end: trim.ce };
   return (
     <div className="sp-uses">
       <div className="sp-useshead">
         <span className="caps">Uses</span>
-        <span className="mono muted">{(trim.cs).toFixed(1)}–{(trim.ce).toFixed(1)} s of {dur.toFixed(0)} s</span>
+        <span className="mono muted">{shown.start.toFixed(1)}–{shown.end.toFixed(1)} s of {dur.toFixed(0)} s</span>
       </div>
-      <div className="sp-strip" title="The whole song; the outline is what this clip plays">
+      <div className="sp-strip" title="The whole song; the outline is the highlighted part">
         {(lane.sections || []).map((s, i) => (
           <i key={i} className={`sec-${s.label || "other"}`}
             style={{ left: at(s.start_sec), width: at(s.end_sec - s.start_sec) }}
             title={`${s.label} ${s.start_sec.toFixed(0)}–${s.end_sec.toFixed(0)} s`} />
         ))}
-        <b style={{ left: at(trim.cs), width: at(Math.max(0.1, trim.ce - trim.cs)) }} />
+        <b style={{ left: at(shown.start), width: at(Math.max(0.1, shown.end - shown.start)) }} />
       </div>
       <div className="sp-row">
-        <button className="ui-btn" onClick={() => onExtend("start")}
+        <button className="ui-btn" onClick={() => onExtend("start")} disabled={trim.cs <= 1e-6}
           title="Reach one bar further into the song before the clip">◂ +1 bar</button>
-        <button className="ui-btn" onClick={() => onExtend("end")}
+        <button className="ui-btn" onClick={() => onExtend("end")} disabled={trim.ce >= dur - 1e-6}
           title="Reach one bar further into the song after the clip">+1 bar ▸</button>
         <button className="ui-btn" onClick={onSection}
-          title="Trim the clip to the whole section it sits in">⟷ section</button>
+          title="Trim this song to the section under the highlight">⟷ section</button>
+        <button className="ui-btn" onClick={onWhole} disabled={!trim.trimmed}
+          title="Bring the whole song back">whole song</button>
       </div>
     </div>
   );
@@ -97,7 +100,7 @@ function Uses({ lane, trim, onExtend, onSection }) {
 function LaneCard({ lane, idx, sel, sug, nudge, roleLabel, projectBpm, tracks, stemOrder, stemLabel,
                     soloId, onSelect, patchLane, setLaneStem, moveLane, removeLane, setSoloId,
                     referenceLane, matchKeyToReference, alignLaneToGrid, onReset, trim,
-                    syncRateFor, onExtend, onSection }) {
+                    syncRateFor, onExtend, onSection, onWhole }) {
   const [more, setMore] = useState(false);
   const beat = projectBpm ? 60 / projectBpm : null;
   const bar = beat ? beat * 4 : null;
@@ -170,7 +173,8 @@ function LaneCard({ lane, idx, sel, sug, nudge, roleLabel, projectBpm, tracks, s
           onChange={(v) => patchLane(lane.id, { duckDb: v })} />
       </div>
 
-      <Uses lane={lane} trim={trim} onExtend={(edge) => onExtend(lane, edge)} onSection={() => onSection(lane)} />
+      <Uses lane={lane} trim={trim} onExtend={(edge) => onExtend(lane, edge)} onSection={() => onSection(lane)}
+        onWhole={() => onWhole(lane)} />
 
       {more && (
         <div className="sp-more">
@@ -224,9 +228,10 @@ export function StudioPanel({
   lanes, tracks, selectedId, onSelect, stemOrder, stemLabel, roleOf, suggestFor, nudge,
   projectBpm, patchLane, setLaneStem, moveLane, removeLane, soloId, setSoloId,
   referenceLane, matchKeyToReference, alignLaneToGrid, resetLane, resetAll, dirty,
-  trimOf, syncRateFor, onExtend, onSection, cross, setCross,
+  trimOf, syncRateFor, onExtend, onSection, onWhole, cross, setCross,
   buildRating, ratesWhat = null, onRateBuild, onSaveSnapshot, snapshots = [], onLoadSnapshot = () => {},
   onDeleteSnapshot = () => {}, onNextPair = null, onAppendNext = null,
+  nextFrom = "the pair list",
   pairNote = null, height, onResizeStart, onFit,
 }) {
   const [noteDraft, setNoteDraft] = useState(null);
@@ -256,7 +261,7 @@ export function StudioPanel({
               moveLane={moveLane} removeLane={removeLane} setSoloId={setSoloId}
               referenceLane={referenceLane} matchKeyToReference={matchKeyToReference}
               alignLaneToGrid={alignLaneToGrid} onReset={resetLane} trim={trimOf(l)}
-              syncRateFor={syncRateFor} onExtend={onExtend} onSection={onSection} />
+              syncRateFor={syncRateFor} onExtend={onExtend} onSection={onSection} onWhole={onWhole} />
           ))}
         </div>
 
@@ -301,7 +306,7 @@ export function StudioPanel({
             <div className="snap-list">
               {snapshots.map((sn) => (
                 <div key={sn.at} className="snap-row">
-                  <button className="snap-load" title="Load this arrangement (the current one is snapshotted first)"
+                  <button className="snap-load" title="Load this arrangement (an edited one on the timeline is kept first)"
                     onClick={() => { onLoadSnapshot(sn); setShowSnaps(false); }}>
                     <span className="snap-name">{sn.name}</span>
                     <span className="snap-meta mono">{(sn.lanes || []).length} lanes
@@ -315,10 +320,11 @@ export function StudioPanel({
           )}
           <div className="sp-row">
             <button className="ui-btn" onClick={onAppendNext || undefined} disabled={!onAppendNext}
-              title="Lay the dock's next pair AFTER this arrangement, to hear the transition">Append next ⇥</button>
+              title={`Lay the next pair from ${nextFrom} AFTER this arrangement, to hear the transition`}>Append next ⇥</button>
           </div>
           <button className="btn-primary sp-next" onClick={onNextPair || undefined} disabled={!onNextPair}
-            title={onNextPair ? "Open the next pair from the dock (⏎)" : "No next pair — open the dock on a list first"}>
+            title={onNextPair ? `Open the next pair from ${nextFrom} (⏎); an edited mix is kept in Snapshots`
+              : "No next pair — open the dock on a list first"}>
             Next pair ⏎</button>
         </aside>
       </div>

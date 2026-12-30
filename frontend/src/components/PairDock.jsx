@@ -27,7 +27,7 @@ const DOCK_MIN = 320;
 const DOCK_MAX = 640;
 const DOCK_DEFAULT = 400;
 
-const KEYS = "↑↓ move · ←→ pairing · space loop · 1–5 rate · q–u why · ⏎ expand · V/B solo · h hide";
+const KEYS = "↑↓ move · ←→ pairing · space loop · 1–5 rate · q–u why · ⏎ expand · O Studio · V/B solo · h hide";
 
 // Values offered by the library-wide menus. Bands, not free ranges, because
 // they are what the server accepts (database/models.py ERA_BANDS etc.).
@@ -474,7 +474,7 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
             </div>
           </div>
         )}
-        <div className="pd-list" ref={listRef}
+        <div className="pd-list" ref={listRef} data-pairs-list tabIndex={-1}
           onClickCapture={open ? (e) => { e.stopPropagation(); setOpen(false); } : undefined}>
           {error && <div className="error-text pd-msg">{error}</div>}
           {empty && TWO_TRACK.test(filters.search) && (

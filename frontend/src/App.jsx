@@ -284,7 +284,7 @@ export default function App() {
   const selectPart = (r) => setSelectedPart(r ? { ...r, _role: libMode } : null);
 
   const dock = usePairDock({
-    selectedTrackId, role: dockRole, ratings, onOpenStudio: pairToStudio, player,
+    selectedTrackId, role: dockRole, ratings, onOpenStudio: (c) => dockToStudio(c), player,
   });
   // Find a match keeps its brief and its suggestions here, so coming back from
   // Studio lands on the same list.
@@ -300,15 +300,26 @@ export default function App() {
     onScored: () => { dock.reload(); library.refresh(); },
   });
 
-  // "Next pair" in Studio walks the DOCK's list, so the order you are working
-  // through is the order you chose there — Studio has no list of its own and
-  // inventing a second one would give the two screens different ideas about
-  // what comes next.
+  // "Next pair" in Studio walks the list the pair was opened from — Find a
+  // match's suggestions or the dock's rows — because that is the order you
+  // chose. Studio has no list of its own.
+  const [studioFrom, setStudioFrom] = useState("dock");
+  const matchToStudio = (c) => { setStudioFrom("match"); pairToStudio(c); };
+  const dockToStudio = (c) => { setStudioFrom("dock"); pairToStudio(c); };
+  const fromMatch = studioFrom === "match" && finder.rows.length > 0;
+  const nextOf = () => {
+    if (fromMatch) return finder.next();
+    const next = dock.rows[dock.cursor + 1];
+    if (next) dock.setCursor(dock.cursor + 1);
+    return next || null;
+  };
   const nextPair = (append = false) => {
-    const at = Math.min(dock.rows.length - 1, dock.cursor + 1);
-    const next = dock.rows[at];
-    if (!next) return;
-    dock.setCursor(at);
+    const next = nextOf();
+    if (!next) {
+      // Re-opening the last pair would only throw away the work on it.
+      showToast(`That was the last pair in ${fromMatch ? "your suggestions" : "the pair list"}`);
+      return;
+    }
     if (!append) { pairToStudio(next); return; }
     // Append: lay the next pair after what is already arranged, to hear the
     // transition between two mashups instead of replacing the first.
@@ -551,7 +562,7 @@ export default function App() {
                   role={dockRole}
                   onRole={setDockRole}
                   onBack={() => setRoute("library")}
-                  onStudio={(c) => { track("open_studio", c, { context: "track_detail" }); pairToStudio(c); }}
+                  onStudio={(c) => { track("open_studio", c, { context: "track_detail" }); dockToStudio(c); }}
                   onOpenTrack={setSelectedTrackId}
                   onStatus={setHeaderStatus}
                   onChanged={() => library.refresh(true)}
@@ -568,7 +579,7 @@ export default function App() {
             {libMode !== "tracks" && route === "library" ? (
               <PartsDock part={selectedPart} role={libMode} ratings={ratings} notes={notes}
                 player={player} onPlay={(c) => dock.play(c, "parts")}
-                onOpenStudio={pairToStudio} durationOf={durationOf}
+                onOpenStudio={dockToStudio} durationOf={durationOf}
                 onClear={() => setSelectedPart(null)} active={route === "library"} />
             ) : (
             <PairDock dock={dock} ratings={ratings}
@@ -600,7 +611,7 @@ export default function App() {
         )}
         {route === "match" && (
           <MatchFinder finder={finder} ratings={ratings} notes={notes} player={player}
-            durationOf={durationOf} onOpenStudio={pairToStudio}
+            durationOf={durationOf} onOpenStudio={matchToStudio}
             onOpenLibrary={() => setRoute("library")}
             keysOn={!settingsOpen && !helpOpen && !paletteOpen} />
         )}
@@ -609,8 +620,9 @@ export default function App() {
             seed={studioSeed}
             onSeedConsumed={() => setStudioSeed({ vocalId: null, instId: null })}
             onStatus={setHeaderStatus}
-            onNextPair={dock.rows.length > 1 ? () => nextPair(false) : null}
-            onAppendNext={dock.rows.length > 1 ? () => nextPair(true) : null}
+            onNextPair={fromMatch || dock.rows.length > 1 ? () => nextPair(false) : null}
+            onAppendNext={fromMatch || dock.rows.length > 1 ? () => nextPair(true) : null}
+            nextFrom={fromMatch ? "Find a match" : "the pair list"}
             notes={notes}
             onRated={ratings.refresh}
           />

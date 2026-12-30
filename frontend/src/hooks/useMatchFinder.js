@@ -105,9 +105,19 @@ export function useMatchFinder({ active, player }) {
     }
   }, [rows]);
 
+  // Studio's "Next pair": the suggestion after this one, dealing another hand
+  // when the shown ones run out. Null at the end of the list.
+  const next = () => {
+    const at = cursor + 1;
+    if (at >= rows.length) return null;
+    if (at >= shown) setShown((n) => n + HAND);
+    setCursor(at);
+    return rows[at];
+  };
+
   return { options, brief, setBrief, ask, asked, rows, visible, loading, error, hide,
            cursor: Math.min(cursor, Math.max(0, visible.length - 1)), setCursor,
-           expanded, setExpanded,
+           expanded, setExpanded, next,
            left: Math.max(0, rows.length - shown),
            more: () => { setCursor(shown); setShown((n) => n + HAND); } };
 }
