@@ -78,6 +78,10 @@ On Windows use the venv's interpreter (`.\.venv\Scripts\python.exe -m pip …`,
   GPU, and Essentia has no Linux arm64 wheel, so the container cannot analyse
   either. Native needs Apple Silicon and macOS 15 or newer (Essentia's arm64
   wheel; torch 2.5.1 has none for Intel Macs).
+- **On a Mac, `python scripts/setup_mac_gpu.py`** (once) adds engines that
+  separate and find sections on the Mac's GPU and stay loaded between songs
+  (§5.3). They live in their own environment, `<data_dir>/mac_gpu_env`, and
+  allin1's four install steps are then not needed. `--remove` takes them away.
 - **Essentia has no Windows wheels.** Native Windows runs the app but cannot
   analyse: every analysis fails with "The Essentia analyser is not installed",
   and the Library's dependency banner says so. Use Docker or WSL2 for
@@ -664,6 +668,15 @@ with ffprobe and replaces a stale preview.
   (`librosa.quality`) over the stems, the mix and the quiet windows.
 - The subprocess runs with `OMP/MKL_NUM_THREADS = DEMUCS_THREADS`
   (`separate.thread_env`), so the quick tier is never starved by torch.
+- **The kept engines on a Mac** (`mac_gpu/`, §1): once set up, one child
+  process holds MLX ports of htdemucs and allin1 (`demucs-mlx`,
+  `all-in-one-mlx`: the same trained weights) and answers one song at a time,
+  so no song pays for loading them. It decodes with FFmpeg as Demucs does,
+  applies Demucs' level step and clip rule, and refuses stems that are not
+  finite or do not add up to the song. It is let go after five idle minutes.
+  Any failure falls back: separation to the torch run below, then the CPU;
+  allin1 to its torch engine on the retry. `allin1_device = cpu` turns it off.
+  allin1's stored `version` reads `mlx-…` for a track it cut.
 - **On Apple Silicon the separation runs on the Mac's GPU** (`mps`, §4). It
   goes through `stems/demucs_mps.py`, which takes `python -m demucs`'s
   arguments: torch 2.5.1 refuses a GPU convolution whose result is over 65,536
@@ -671,8 +684,8 @@ with ffprobe and replaces a stale preview.
   those along time into pieces that give the same samples. It takes 2 CPU
   threads from the core budget, not cores − 1, so analyses run beside it. A
   run that fails, or whose stems are not finite or do not add up to the song,
-  is separated again on the CPU (`stages.do_stems`). allin1 (natten has CPU
-  and CUDA kernels only) and Essentia stay on the CPU.
+  is separated again on the CPU (`stages.do_stems`). torch's allin1 (natten has
+  CPU and CUDA kernels only) and Essentia stay on the CPU.
   `scripts/bench_demucs_device.py <song>` times the GPU against the CPU and
   compares the stems.
   Measured on GitHub's 3-core Apple Silicon VMs (60 s of synthetic audio,
@@ -1438,6 +1451,7 @@ their section indexes, or flags `sections_stale`, by the judgements' own rule.
 | `ingest/` | `soundcloud.py` (yt-dlp metadata + search), `soundcloud_api.py` (**frozen** v2 resolver), `soundcloud_browse.py`, `soundcloud_recommend.py`, `match_score.py`, `sources.py`, `fit_hints.py`, `errors.py` |
 | `downloader/download.py` | SoundCloud-first download, verified YouTube fallback, re-verify |
 | `stems/` | `separate.py` (htdemucs, four sources + summed instrumental), `demucs_mps.py` (the same Demucs on the Mac's GPU) |
+| `mac_gpu/` | `client.py` (the app's side: when it is used, one child, idle exit), `child.py` (the engines; runs under its own environment and imports nothing of the app) |
 | `analysis/` | `essentia_groups.py` (the analyser), `ml_models.py` (EffNet heads), `project.py` (payloads → `features`), `allin1_runner.py`, `structure.py` (the cut and per-section measurements), `phrases.py`, `hooks.py`, `quality.py`, `vocals.py`, `analyze.py` (shared tempo/key helpers), `decode.py`, `frames.py`, `registry.py` + `cache.py` (feature groups), `timeseries.py` (sidecars), `essentia_pool.py` (Essentia's child processes), `attributes.py`, `compare.py`, `threads.py` |
 | `matcher/` | `match.py`, `sections.py`, `section_score.py`, `original.py` (the bed against the vocal's own instrumental), `patterns.py`, `harmony.py`, `alignment.py`, `phrase_align.py`, `effort.py`, `recipe.py`, `plan.py`, `compat.py`, `dedup.py`, `features.py`, `model_scorer.py`, `corrections.py` (what a Studio rating changed), `learning.py` (labels, ranker, blend, shadow gate, tick), `term_report.py`, `segment_match.py`, `overlay.py` (the ghost-slot overlay: every landing of a placement, priced) |
 | `render/` | `dsp.py`, `master.py`, `mixdown.py`, `session.py`, `exports.py` |
@@ -1886,6 +1900,10 @@ their section indexes, or flags `sections_stale`, by the judgements' own rule.
   parent looks up, stores and writes. A child inherits the environment and
   `settings.json`, not anything changed in the server's memory, so whatever a
   group reads must come from one of those or be passed in.
+- **`mac_gpu/child.py` imports nothing of the app**: it runs under another
+  environment, whose librosa and numba the app's pins refuse. Its engine is not
+  in the cache key, because it is held to today's bar lines (within 10 ms) and
+  labels; a port or version that is not must move `allin1.analysis`' version.
 - **An allin1 skip never costs a usable section**
   (`stages.allin1_cannot_help`): skip only when both playback stems are
   measured and both are under `stem_quality_min`; unmeasured is never bad.
