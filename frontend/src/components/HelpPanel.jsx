@@ -5,8 +5,8 @@ import { useEffect } from "react";
 // learn what a "bed" is or how to read a pair card short of reading the readme.
 // Opened from the rail's ? button or the ? key; Esc closes.
 
-// What shows when Help opens: one screen — the loop in five lines, and the
-// Parts way in as a sixth. Everything
+// What shows when Help opens: one screen — the loop in five lines, then
+// Find a match and Parts as other ways in. Everything
 // else folds below — 975 words up front read as a manual (2026-10-15).
 const QUICK = [
   ["Import", "＋ Import in the Library: paste a SoundCloud or YouTube track or set."],
@@ -14,6 +14,7 @@ const QUICK = [
   ["Score", "↻ Re-score in the pair dock pairs every vocal section with every instrumental section."],
   ["Listen", "Click a track, then space on a pair in the dock. Rate 1–5; q w e r tag why."],
   ["Build", "Double-click a pair to open it in Studio, conformed and lined up. Render ▾ a WAV or an FL session."],
+  ["Or just ask", "Find a match: pick a genre, a tempo and an energy, and get a handful of mashups to try."],
   ["Or mix parts", "Library → Vocal parts (or Bed parts): pick a section and the dock ranks the beds that fit it. ⏎ on one opens the mini studio inside its card."],
 ];
 
@@ -51,6 +52,7 @@ const KEYS = [
   ["Track detail · overlay", "with the Try-a-vocal panel focused: ←→ step partners · ⇧←/⇧→ or drag the vocal to move it by bars · [ ] another of its phrases · click a bar to play from there · space play · V/B solo · O hear the bed's original vocal instead (A/B) · 1–5 rate · ⏎ open in Studio at this placement · esc leave the panel"],
   ["Queue", "↑↓ move (opens the inspector) · ⏎ open the track · r retry a failed track · esc close the inspector"],
   ["Discover", "⏎ search (or paste a link) · ↓ into the results · ↑↓ move · x shortlist · ⏎ preview a track, open a set or artist · / back to the search"],
+  ["Find a match", "arrows move · space loop · 1–5 rate (again to clear) · ⏎ expand the card · h hide · double-click open in Studio"],
   ["Mixes › Match", "click a vocal, then the bed it went over · esc cancel the pick · ctrl/⌘+Z undo the last move"],
   ["Pair dock", "↑↓ move · ←→ step through the two songs' other section pairings (the ‹ ● ○ › dots) · space loop · 1–5 rate and move on (again to clear) · q–u tag why (8 s after a rating) · ⏎ expand the card · double-click open in Studio · V/B solo vocal/bed · h hide · c compare the two tracks (Track detail → Compare with…) · Tune ▾ re-ranks the loaded pairs by your weights"],
   ["Studio", "space play · ←/→ nudge the selected lane a beat (shift: a bar) · m mute · s solo · ⏎ next pair · del remove the lane · L loop · [ ] timing options · 1–6 jump · ctrl/⌘+Z undo · shift+ctrl/⌘+Z redo · drag a clip (alt: off the grid) · drag an edge to trim or extend · alt+click a beat line sets bar 1"],

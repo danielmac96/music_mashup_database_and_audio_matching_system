@@ -2231,6 +2231,7 @@ def get_candidates_enriched(combo_type: str = "", min_score: float = 0.0,
                             pairs: Optional[Sequence[Tuple[int, int]]] = None,
                             tier: str = "", dropin: Optional[bool] = None,
                             min_rule: Optional[float] = None,
+                            extra: Optional[Tuple[Sequence[str], Sequence]] = None,
                             db_path: Path = DB_PATH) -> List[Dict]:
     """Scored candidates joined with song metadata for both sides:
     genre, release_year, plays, likes, a 0-1 popularity percentile
@@ -2292,7 +2293,10 @@ def get_candidates_enriched(combo_type: str = "", min_score: float = 0.0,
     compat.dropin_sql — the card's `dropin` in SQL. order="score" ranks by the
     total plus `dropin_bonus` for a Drop-in (the stored total is untouched);
     order="easy", the dock's default, ranks by tier, Drop-ins first inside
-    each tier, then that; order="dropin" lists Drop-ins first."""
+    each tier, then that; order="dropin" lists Drop-ins first.
+
+    extra is (clauses on alias ``mc``, their parameters) from brief_sql: the
+    Find a match page's filters. They only narrow the list, never order it."""
     from config import current_float
     from matcher.compat import dropin_sql, parse_tiers, tier_sql
     from matcher.recipe import HARMONY_SURE
@@ -2341,6 +2345,9 @@ def get_candidates_enriched(combo_type: str = "", min_score: float = 0.0,
         # learned model has scored whose RULE total is at least this.
         where.append("mc.model_prob IS NOT NULL AND mc.score_rule >= ?")
         params.append(float(min_rule))
+    if extra is not None:
+        where += list(extra[0])
+        params += list(extra[1])
     if combo_type:
         where.append("mc.combo_type = ?")
         params.append(combo_type)
@@ -2776,6 +2783,126 @@ def _camelot_parts(code: str):
     import re as _re
     m = _re.fullmatch(r"\s*(1[0-2]|[1-9])\s*([ABab])\s*", code or "")
     return (int(m.group(1)), m.group(2).upper()) if m else None
+
+
+# ── Find a match (GET /api/mashups/suggest) ──────────────────────────────────
+
+# The tempo a mashup is felt at: the bed is conformed to the vocal's BPM, so a
+# bed read at half or double time (match.effective_bpm: the nearest of the
+# three readings, as it stands on a tie) keeps its own pulse at twice or half
+# the vocal's.
+_FELT_BPM_SQL = """(CASE
+    WHEN mc.inst_bpm IS NULL OR mc.inst_bpm <= 0 THEN mc.vocal_bpm
+    WHEN ABS(mc.vocal_bpm - mc.inst_bpm / 2.0) < ABS(mc.vocal_bpm - mc.inst_bpm)
+     AND ABS(mc.vocal_bpm - mc.inst_bpm / 2.0) <= ABS(mc.vocal_bpm - mc.inst_bpm * 2.0)
+    THEN mc.vocal_bpm * 2.0
+    WHEN ABS(mc.vocal_bpm - mc.inst_bpm * 2.0) < ABS(mc.vocal_bpm - mc.inst_bpm)
+    THEN mc.vocal_bpm / 2.0
+    ELSE mc.vocal_bpm END)"""
+
+# A record can be loud and its breakdown still calm: a "high" brief leaves
+# these bed sections out whatever the record's own energy.
+CALM_BED_LABELS = ("intro", "outro", "breakdown")
+
+
+def _genre_words(name: Optional[str]) -> frozenset:
+    """A genre as its words, so "Drum & Bass" is "Drum n Bass", "House" finds
+    "Deep House", and "Rap" does not find "Trap"."""
+    import re as _re
+    return frozenset(w for w in _re.findall(r"\w+", (name or "").casefold())
+                     if w not in ("n", "and"))
+
+
+def _song_genres(conn) -> List[Tuple[int, List[str]]]:
+    """(song id, its genre names) for every song: what its upload says, and
+    the style the analysis heard (compat.top_style: the pair card's genre)."""
+    out = []
+    for r in conn.execute(
+            """SELECT s.id, s.genre,
+                      CASE WHEN json_valid(f.tags_json)
+                           THEN json_extract(f.tags_json, '$.genre[0].label') END AS style
+                 FROM songs s
+                 LEFT JOIN features f ON f.song_id = s.id AND f.stem_type = 'full'"""):
+        style = str(r["style"]).split("---", 1)[-1] if r["style"] else None
+        out.append((r["id"], [g for g in (r["genre"], style) if g and g.strip()]))
+    return out
+
+
+def songs_of_genre(genre: str, db_path: Path = DB_PATH) -> List[int]:
+    want = _genre_words(genre)
+    if not want:
+        return []
+    conn = get_conn(db_path)
+    try:
+        return [sid for sid, names in _song_genres(conn)
+                if any(want <= _genre_words(n) for n in names)]
+    finally:
+        conn.close()
+
+
+def brief_sql(song_ids: Optional[Sequence[int]] = None,
+              bpm: Optional[Tuple[float, float]] = None,
+              driving: bool = False) -> Tuple[List[str], list]:
+    """get_candidates_enriched's ``extra`` for a Find a match brief: pairs with
+    one of ``song_ids`` on either side, a tempo inside ``bpm`` (the vocal's, or
+    the bed's pulse when it plays at half or double time), and with ``driving``
+    no calm bed section. Always: a pair that can be heard (its stems exist, so
+    not a provisional row) of two songs never judged together, whichever of
+    their sections the judgement was on."""
+    where = ["mc.scorer <> 'provisional'",
+             "NOT EXISTS (SELECT 1 FROM pair_feedback f "
+             "            WHERE f.vocal_song_id = mc.vocal_song_id "
+             "              AND f.inst_song_id = mc.inst_song_id)"]
+    params: list = []
+    if song_ids is not None:
+        ids = json.dumps([int(i) for i in song_ids])
+        where.append("(mc.vocal_song_id IN (SELECT value FROM json_each(?)) "
+                     "OR mc.inst_song_id IN (SELECT value FROM json_each(?)))")
+        params += [ids, ids]
+    if bpm is not None:
+        where.append(f"(mc.vocal_bpm BETWEEN ? AND ? OR {_FELT_BPM_SQL} BETWEEN ? AND ?)")
+        params += [bpm[0], bpm[1], bpm[0], bpm[1]]
+    if driving:
+        marks = ",".join("?" * len(CALM_BED_LABELS))
+        where.append(f"COALESCE(mc.inst_section_label, '') NOT IN ({marks})")
+        params += list(CALM_BED_LABELS)
+    return where, params
+
+
+def brief_options(db_path: Path = DB_PATH) -> Dict:
+    """What a brief can ask of this library: how many vocal pairs are ready to
+    hear, their tempo range, and every genre with the number of paired songs
+    it finds (songs_of_genre's rule), commonest first."""
+    conn = get_conn(db_path)
+    try:
+        ready = ("FROM mashup_candidates WHERE combo_type = 'vocal_over_instrumental' "
+                 "AND scorer <> 'provisional'")
+        n, lo, hi = conn.execute(
+            f"SELECT COUNT(*), MIN(vocal_bpm), MAX(vocal_bpm) {ready}").fetchone()
+        paired = {r[0] for r in conn.execute(
+            f"SELECT vocal_song_id {ready} UNION SELECT inst_song_id {ready}")}
+        songs = [names for sid, names in _song_genres(conn) if sid in paired]
+    finally:
+        conn.close()
+    spelled: Dict[frozenset, Dict[str, int]] = {}
+    for names in songs:
+        for x in names:
+            k = _genre_words(x)
+            if k:
+                by = spelled.setdefault(k, {})
+                by[x.strip()] = by.get(x.strip(), 0) + 1
+    # Songs share a few sets of names, so each set is matched once.
+    sets: Dict[frozenset, int] = {}
+    for names in songs:
+        ks = frozenset(_genre_words(x) for x in names)
+        sets[ks] = sets.get(ks, 0) + 1
+    counted = {k: sum(c for ks, c in sets.items() if any(k <= other for other in ks))
+               for k in spelled}
+    genres = [{"genre": min(by, key=lambda x: (-by[x], x)), "songs": counted[k]}
+              for k, by in spelled.items()]
+    genres.sort(key=lambda g: (-g["songs"], g["genre"].casefold()))
+    return {"pairs": n, "bpm_min": lo, "bpm_max": hi, "genres": genres,
+            "energy_bands": list(ENERGY_BANDS)}
 
 
 def candidate_filter_options(combo_type: str = "",
@@ -4118,7 +4245,7 @@ def get_segment(segment_id: int, db_path: Path = DB_PATH) -> Optional[Dict]:
 # verdicts and reason keys, §7) — add a new one instead.
 PAIR_EVENTS = ("shown", "loop_play", "skip", "expand", "open_studio", "render",
                "fl_export", "export", "hide", "compare", "rate")
-PAIR_EVENT_CONTEXTS = ("dock", "track_detail", "studio", "parts", "mixes")
+PAIR_EVENT_CONTEXTS = ("dock", "track_detail", "studio", "parts", "mixes", "match")
 # Raw rows older than this are folded into pair_event_summary…
 PAIR_EVENT_RETENTION_DAYS = 180
 # …and so is the oldest overflow past this many, whatever its age, so the raw

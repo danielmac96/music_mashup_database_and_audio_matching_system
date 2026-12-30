@@ -13,14 +13,15 @@ import { api } from "../api";
 // At the bottom: the pipeline readout (opens the Queue), the scorer line, and
 // ⌘K / ◇ styleguide (dev builds) / ? help / ⚙ settings / «».
 
-// Five destinations, in the order the work happens (master plan 3A): get
-// music in (Library, Discover), build (Studio), the documented mixes, and the
-// pipeline. Segments became the Library's Parts mode and Analysis its column
+// The destinations, in the order the work happens (master plan 3A): get music
+// in (Library, Discover), find a pair to build (Find a match), build (Studio),
+// the documented mixes, and the pipeline. Segments became the Library's Parts mode and Analysis its column
 // picker, Track detail's Compare and the Queue's status strip;
 // RETIRED_ROUTES sends anything that still asks for them to the new home.
 const NAV = [
   ["library", "Library", "▤"],
   ["discovery", "Discover", "⌕"],
+  ["match", "Find a match", "⇅"],
   ["studio", "Studio", "◫"],
   ["mixes", "Mixes", "≡"],
   ["queue", "Queue", "⧗"],
