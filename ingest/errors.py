@@ -1,6 +1,6 @@
 """One vocabulary for "a fetch failed": what went wrong, in words a user can
 act on, the same wherever a link is fetched — the download stage, the
-paste-bar preview, Discover, the Mixes scrape.
+paste-bar preview, Discover.
 
 The categories are the download stage's (drm / premium / geo / private /
 removed / network / outdated / unknown), plus `tool` (yt-dlp missing) and

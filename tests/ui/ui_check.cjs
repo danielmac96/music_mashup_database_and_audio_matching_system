@@ -29,11 +29,6 @@ const SCREENS = [
     const card = p.locator(".pair-card").first();
     if (await card.count()) { await card.click(); await p.waitForTimeout(400); }
   }],
-  ["tune-drawer", async (p) => {
-    await rail(p, "Library");
-    const b = p.getByRole("button", { name: /^Tune/ });
-    if (await b.count()) { await b.first().click(); await p.waitForTimeout(200); }
-  }],
   ["vocal-parts", async (p) => {
     await rail(p, "Library");
     await p.getByRole("button", { name: "Vocal parts" }).click();
@@ -68,10 +63,6 @@ const SCREENS = [
       await panel.first().scrollIntoViewIfNeeded();
     }
   }],
-  ["compare", async (p) => {
-    const b = p.getByRole("button", { name: /Compare with/ });
-    if (await b.count()) { await b.first().click(); await p.waitForTimeout(500); }
-  }],
   ["discover", async (p) => { await rail(p, "Discover"); }],
   ["match", async (p) => {
     // Find a match: ask for anything, then open the first suggestion.
@@ -82,7 +73,6 @@ const SCREENS = [
     if (await card.count()) { await card.click(); await p.waitForTimeout(400); }
   }],
   ["studio", async (p) => { await rail(p, "Studio"); }],
-  ["mixes", async (p) => { await rail(p, "Mixes"); }],
   ["queue", async (p) => { await rail(p, "Queue"); }],
   ["settings", async (p) => {
     await rail(p, "Library");

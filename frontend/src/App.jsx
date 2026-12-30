@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { MixImporter } from "./components/MixImporter";
 import { LibraryScreen } from "./components/LibraryScreen";
 import { PartsView } from "./components/parts/PartsView";
 import { PartsDock } from "./components/parts/PartsDock";
@@ -14,11 +13,9 @@ import { Discovery } from "./components/Discovery";
 import { MatchFinder } from "./components/MatchFinder";
 import { MixStudio } from "./components/MixStudio";
 import { HelpPanel } from "./components/HelpPanel";
-import { DatabaseBrowser } from "./components/DatabaseBrowser";
-import { TuningPanel } from "./components/TuningPanel";
+import { ScorePanel } from "./components/ScorePanel";
 import { LearningPanel } from "./components/LearningPanel";
 import { StoragePanel } from "./components/StoragePanel";
-import { MlPanel } from "./components/MlPanel";
 import { BulkReprocess } from "./components/BulkReprocess";
 import { SetupWizard } from "./components/SetupWizard";
 import { NAV_ITEMS, RETIRED_ROUTES, Sidebar, usePipelineReadout, useRailCollapsed } from "./shell/Sidebar";
@@ -69,7 +66,7 @@ const PREFETCH_STATUSES = new Set(["queued", "downloaded", "stemmed"]);
 // the Library screen has room for a permanent pair dock on the right, so
 // judging a pair and browsing the library stop being two places you switch
 // between. The order is still the order the work happens in — get tracks in,
-// tag the documented mixes, find pairs, build them.
+// find pairs, build them.
 
 function Toast() {
   const [msg, setMsg] = useState("");
@@ -257,10 +254,7 @@ export default function App() {
   // a region — nothing is trimmed away. `scoredOption` rides along because
   // top_section_pairs is capped at six, so the row you are looking at need not
   // be among the options Studio re-fetches for itself.
-  // `tweaks` (Segments' mini studio): what was changed there — the bed's
-  // transpose and tempo, the nudge, both levels, the high-pass — so Studio
-  // opens on the pair as it was last heard.
-  const pairToStudio = (c, tweaks = null) => sendToStudio({
+  const pairToStudio = (c) => sendToStudio({
     vocalId: c.vocal_song_id,
     instId: c.inst_song_id,
     semitoneShift: c.semitone_shift ?? 0,
@@ -271,7 +265,6 @@ export default function App() {
     // Studio's header: the pair's tier and percentile as the dock printed them.
     confidenceTier: c.confidence_tier ?? null,
     percentile: c.score_percentile ?? null,
-    tweaks,
   });
 
   // Switching the Library's mode drops a part selected in the other one.
@@ -290,19 +283,8 @@ export default function App() {
   };
   const selectPart = (r) => setSelectedPart(r ? { ...r, _role: libMode } : null);
 
-  // `c` on a pair (or ⇄ Compare): Track detail → Compare with…, vocal
-  // against bed (3A: what Analysis › Compare was).
-  const [compareSeed, setCompareSeed] = useState(null);
-  const compareInAnalysis = (c) => {
-    track("compare", c, { context: "dock" });
-    setSelectedTrackId(c.vocal_song_id);
-    setCompareSeed({ a: c.vocal_song_id, b: c.inst_song_id, at: Date.now() });
-    setRoute("track");
-  };
-
   const dock = usePairDock({
     selectedTrackId, role: dockRole, ratings, onOpenStudio: pairToStudio, player,
-    onCompare: compareInAnalysis,
   });
   // Find a match keeps its brief and its suggestions here, so coming back from
   // Studio lands on the same list.
@@ -371,7 +353,7 @@ export default function App() {
   // Space is the app-wide play/pause everywhere the dock is not already using
   // it for its own "loop this pair".
   useEffect(() => {
-    // Segments routes space itself: the mini studio when a pair is armed.
+    // The Library's docks and Studio route space themselves.
     if (route === "library" || route === "track" || route === "studio") return undefined;
     // Find a match loops the pair its cursor is on.
     if (route === "match") return undefined;
@@ -526,13 +508,6 @@ export default function App() {
 
         {route === "styleguide" && STYLEGUIDE && <Styleguide />}
 
-        {route === "mixes" && (
-          <MixImporter player={player} onOpenStudio={pairToStudio}
-            onOpenTrack={(id) => { setSelectedTrackId(id); setRoute("track"); }}
-            onFindSimilar={(vocalId) => {
-              setSelectedTrackId(vocalId); setDockRole("vocal"); setRoute("library");
-            }} />
-        )}
         {/* The Library and its Track detail share one layout: the detail
             replaces the table while the pair dock stays. The Library stays
             mounted underneath (hidden) so esc lands back on the same filters,
@@ -583,8 +558,6 @@ export default function App() {
                   onDiscover={discoverSearch}
                   onLinesChanged={dock.reload}
                   onPlayPair={(c) => dock.play(c, "track_detail")}
-                  compareSeed={compareSeed && compareSeed.a === selectedTrackId ? compareSeed : null}
-                  onPlayPairCompare={dock.play} onOpenPairCompare={pairToStudio}
                   onChooseAttributes={() => { setMode("tracks"); setColumnsReq(Date.now()); setRoute("library"); }}
                   onOpenQueue={openQueue}
                   onOpenSegments={openParts}
@@ -594,13 +567,14 @@ export default function App() {
             </main>
             {libMode !== "tracks" && route === "library" ? (
               <PartsDock part={selectedPart} role={libMode} ratings={ratings} notes={notes}
-                player={player} onOpenStudio={pairToStudio}
+                player={player} onPlay={(c) => dock.play(c, "parts")}
+                onOpenStudio={pairToStudio} durationOf={durationOf}
                 onClear={() => setSelectedPart(null)} active={route === "library"} />
             ) : (
             <PairDock dock={dock} ratings={ratings}
               notes={notes}
               scopeTrack={selectedTrack} onClearScope={route === "track" ? null : clearSelection}
-              onCompare={compareInAnalysis} durationOf={durationOf}
+              durationOf={durationOf}
               freshness={freshness}
               role={dockRole} onRole={setDockRole} tracks={library.tracks} />
             )}
@@ -675,7 +649,7 @@ export default function App() {
             </div>
 
             <div className="drawer-body">
-              <TuningPanel />
+              <ScorePanel />
             </div>
 
             <div className="drawer-section">
@@ -702,29 +676,6 @@ export default function App() {
               <StoragePanel />
             </div>
 
-            <div className="drawer-section">
-              <h3>Train from the imported mixes</h3>
-              <span className="hint">
-                The <code>w/</code> overlay lines in every imported mix are
-                documented vocal-over-instrumental mashups. Once their tracks are
-                ingested and analysed, build a dataset and train a model that
-                scores new matches. It lives here rather than on Mixes because it
-                acts on the whole library, not on the set you are matching.
-              </span>
-            </div>
-            <div className="drawer-body">
-              <MlPanel />
-            </div>
-
-            <div className="drawer-section">
-              <span className="hint">
-                The database browser is a debugging window, not a step in the
-                workflow — which is why it lives here rather than in the rail.
-              </span>
-            </div>
-            <div className="drawer-body">
-              <DatabaseBrowser />
-            </div>
           </aside>
         </>
       )}
@@ -755,9 +706,6 @@ export default function App() {
               // The dock says "instrumental", Segments says "bed".
               run: () => openParts({ songId: selectedTrack.id, sectionIndex: null,
                                         role: dockRole === "instrumental" ? "bed" : "vocal" }) }] : []),
-            ...(selectedTrack ? [{ key: "a:compare", glyph: "⇄",
-              label: `Compare ${selectedTrack.title} with…`, hint: "Track detail",
-              run: () => { setCompareSeed({ a: selectedTrack.id, b: null, at: Date.now() }); setRoute("track"); } }] : []),
             { key: "a:rail", glyph: "«", label: "Toggle rail", run: rail.toggle },
             ...(player.source ? [{ key: "a:play", glyph: "▶", label: "Play / pause",
               hint: "space", run: () => (player.playing ? player.pause() : player.resume()) }] : []),

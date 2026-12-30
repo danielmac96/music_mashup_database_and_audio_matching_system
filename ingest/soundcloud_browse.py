@@ -2,7 +2,7 @@
 
 This is the read surface behind the Discovery tab. It is deliberately a separate
 module from ``ingest.soundcloud_api`` rather than an extension of it:
-``search_candidates`` there is consumed by the mixes auto-resolver, which
+``search_candidates`` there is consumed by the track resolver, which
 is frozen to additive changes only. Browsing needs
 pagination, response caching, throttling and a circuit breaker — all of which
 would change the timing and failure modes of that frozen path. So we import the
@@ -14,7 +14,7 @@ cache means one scrape serves both layers. Nothing here can write — every requ
 is a GET with no Authorization header.
 
 Politeness is not optional. Both layers share one scraped client_id, so getting it
-rate-limited would break the frozen mixes resolver too. Hence the minimum interval
+rate-limited would break the frozen track resolver too. Hence the minimum interval
 between requests, the backoff on 429, and the circuit breaker that stops a dead
 client_id turning into a request storm. The UI cooperates: search is on Enter, and
 "load more" is a button, never infinite scroll.
@@ -42,7 +42,7 @@ API = "https://api-v2.soundcloud.com"
 _API_HOST = "api-v2.soundcloud.com"
 
 # Minimum gap between outbound requests, jittered. Browsing can trivially 10x the
-# request volume the mixes resolver generates.
+# request volume the track resolver generates.
 MIN_INTERVAL_SECS = 0.35
 _JITTER = 0.2
 

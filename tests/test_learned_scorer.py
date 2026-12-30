@@ -1,10 +1,9 @@
-"""End-to-end tests for the learned pairwise scorer: build_dataset (matcher/
-features.py) → train (matcher/model_scorer.py) → serve (load_active_model /
-model_score).
+"""The learned scorer's serving half: the active model's bundle
+(matcher/model_scorer.py), the documented mix pairs a library may still hold
+(matcher/features._documented_pairs), and the feature terms both read.
 
-sqlite + numpy + scikit-learn only — no audio, no network. Documented mashups are
-seeded directly (mixes + mix_tracks + mashup_pairs) the way api/routes/mixes.py
-would after import + ingest.
+sqlite + numpy + scikit-learn only — no audio, no network. Training itself is
+tests/test_learning.py.
 """
 import sys
 from pathlib import Path
@@ -20,11 +19,6 @@ def db_path(tmp_path, monkeypatch):
     p = tmp_path / "test.db"
     monkeypatch.setenv("MASHUP_DB_PATH", str(p))
     monkeypatch.setenv("MASHUP_AUDIO_ROOT", str(tmp_path / "audio"))
-    # Keep dataset/model artifacts inside the tmp dir.
-    import matcher.features as features
-    import matcher.model_scorer as model_scorer
-    monkeypatch.setattr(features, "DATASETS_DIR", tmp_path / "datasets")
-    monkeypatch.setattr(model_scorer, "MODELS_DIR", tmp_path / "models")
     return p
 
 
@@ -93,96 +87,54 @@ def seeded(db_path):
     return db_path, ids
 
 
-# ── build_dataset ─────────────────────────────────────────────────────────────
+# ── documented mix pairs ──────────────────────────────────────────────────────
 
-def test_build_dataset_counts_and_gate(seeded):
-    from matcher.features import FEATURE_NAMES, build_dataset
-    db_path, _ = seeded
-    ds = build_dataset(name="bbm", neg_ratio=5, seed=1, db_path=db_path)
-    # 3 trusted positives; the low-confidence pair is NOT one of them.
-    assert ds["n_pos"] == 3
-    # Pool = 6×6 − 6 same − 4 documented = 26; capped at neg_ratio×n_pos = 15.
-    assert ds["n_neg"] == 15
-    assert Path(ds["file_path"]).exists()
-    assert ds["feature_names"] == FEATURE_NAMES
-
-
-def test_build_dataset_registers_row(seeded):
+def test_stored_mix_pairs_stay_positives_behind_the_trust_gate(seeded):
+    """The Mixes screen is gone; the mixes a library imported are not. Their
+    documented pairs still train the ranker, a low-confidence link never as a
+    positive, and never as a sampled negative either."""
     from database.models import get_conn
-    from matcher.features import build_dataset
-    db_path, _ = seeded
-    ds = build_dataset(name="bbm", db_path=db_path)
+    from matcher.features import _documented_pairs
+    db_path, ids = seeded
     conn = get_conn(db_path)
-    row = conn.execute("SELECT * FROM datasets WHERE id=?", (ds["id"],)).fetchone()
-    conn.close()
-    assert row["name"] == "bbm" and row["n_pos"] == 3
+    try:
+        positives, documented = _documented_pairs(conn)
+    finally:
+        conn.close()
+    assert {(v, i) for v, i, _mix in positives} == {
+        (ids[1], ids[2]), (ids[3], ids[4]), (ids[5], ids[6])}
+    assert documented - {(v, i) for v, i, _mix in positives} == {(ids[1], ids[4])}
 
 
-def test_build_dataset_no_positives_raises(db_path):
-    """Only a low-confidence documented pair → nothing trainable yet."""
-    from database.models import get_conn, init_db
-    from matcher.features import build_dataset
-    init_db(db_path)
-    v = _add_song(db_path, 1, bpm=120.0, camelot="8A")
-    i = _add_song(db_path, 2, bpm=121.0, camelot="8A")
-    conn = get_conn(db_path)
-    mix_id = conn.execute(
-        "INSERT INTO mixes (title, import_method) VALUES ('m','paste')").lastrowid
-    _document_pair(conn, mix_id, 0, v, i,
-                   vocal_status="auto", vocal_score=0.3, vocal_dur=200.0)
-    conn.commit()
-    conn.close()
-    with pytest.raises(ValueError, match="No trainable mashup pairs"):
-        build_dataset(db_path=db_path)
-
-
-# ── train + serve ─────────────────────────────────────────────────────────────
-
-def test_train_and_score_roundtrip(seeded):
-    from database.models import get_conn
-    from matcher.features import build_dataset, pair_features
-    from matcher.model_scorer import load_active_model, model_score, train
-    db_path, _ = seeded
-
-    ds = build_dataset(name="bbm", neg_ratio=5, seed=1, db_path=db_path)
-    model = train(ds["id"], algo="logreg", db_path=db_path)
-    assert model["id"] and Path(model["file_path"]).exists()
-    assert "roc_auc" in model["metrics"]
-
-    # No model is active yet.
-    assert load_active_model(db_path=db_path) is None
-
-    conn = get_conn(db_path)
-    conn.execute("UPDATE models SET active=1 WHERE id=?", (model["id"],))
-    conn.commit()
-    conn.close()
-
-    bundle = load_active_model(db_path=db_path)
-    assert bundle is not None
-    from matcher.features import FEATURE_NAMES
-    assert bundle["feature_names"] == FEATURE_NAMES
-
-    feats = pair_features(
-        {"bpm": 120, "camelot": "8A", "loudness_rms": 0.1, "energy": 0.5,
-         "mfcc": [1.0] * 13, "spectral_centroid": 2000, "spectral_rolloff": 4000,
-         "zero_crossing_rate": 0.05},
-        {"bpm": 121, "camelot": "8A", "loudness_rms": 0.1, "energy": 0.5,
-         "mfcc": [1.0] * 13, "spectral_centroid": 2000, "spectral_rolloff": 4000,
-         "zero_crossing_rate": 0.05}, [], [])
-    p = model_score(feats, bundle)
-    assert 0.0 <= p <= 1.0
-
+# ── serve ─────────────────────────────────────────────────────────────────────
 
 def _activate_model(db_path):
-    """Build → train → activate, returning the loaded bundle."""
-    from database.models import get_conn
-    from matcher.features import build_dataset
-    from matcher.model_scorer import load_active_model, train
+    """A small model with no verdicts behind it, saved, registered and active
+    — then loaded the way every reader loads it."""
+    import joblib
+    import numpy as np
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import StandardScaler
+    from database.models import get_all_features, get_conn
+    from matcher.features import FEATURE_NAMES, features_to_row, pair_features
+    from matcher.model_scorer import load_active_model
 
-    ds = build_dataset(name="bbm", neg_ratio=5, seed=1, db_path=db_path)
-    model = train(ds["id"], algo="logreg", db_path=db_path)
+    vocals = get_all_features(stem_type="vocals", db_path=db_path)
+    inst = get_all_features(stem_type="instrumental", db_path=db_path)
+    X = np.array([features_to_row(pair_features(v, i, [], []))
+                  for v in vocals for i in inst if v["song_id"] != i["song_id"]])
+    y = np.arange(len(X)) % 2
+    est = Pipeline([("scale", StandardScaler()),
+                    ("clf", LogisticRegression(max_iter=1000))]).fit(X, y)
+    path = db_path.parent / "model.joblib"
+    joblib.dump({"estimator": est, "feature_names": list(FEATURE_NAMES),
+                 "version": "test v1", "metrics": {"roc_auc": 0.5}}, path)
+    assert load_active_model(db_path=db_path) is None      # none active yet
     conn = get_conn(db_path)
-    conn.execute("UPDATE models SET active=1 WHERE id=?", (model["id"],))
+    conn.execute("INSERT INTO models (name, version, algo, metrics_json, "
+                 "feature_names_json, file_path, active) "
+                 "VALUES ('test', 1, 'logreg', '{}', '[]', ?, 1)", (str(path),))
     conn.commit()
     conn.close()
     return load_active_model(db_path=db_path)
@@ -213,8 +165,7 @@ def test_an_on_off_model_no_longer_replaces_the_total(seeded):
     """Phase 2 (readme §5.8) retired the switch that replaced score_total with
     a model's probability and widened the gate for it. The rule picks and
     prices every row; a model only blends in through the shrinkage blend, and
-    a model trained without verdicts behind it (this one: documented mixes
-    only) has α = 0 — every total stays the rule's, to the bit, and the gate
+    a model trained without verdicts behind it (this one) has α = 0 — every total stays the rule's, to the bit, and the gate
     is the rule's whatever is active."""
     from database.models import get_conn
     from matcher.match import score_all_pairs
@@ -246,120 +197,6 @@ def _rows(db_path):
             f"SELECT {', '.join(cols)} FROM mashup_candidates ORDER BY id")]
     finally:
         conn.close()
-
-
-def test_train_rejects_unknown_dataset(db_path):
-    from database.models import init_db
-    from matcher.model_scorer import train
-    init_db(db_path)
-    with pytest.raises(ValueError, match="not found"):
-        train(999, db_path=db_path)
-
-
-# ── A.1: pair_feedback as a training source ──────────────────────────────────
-
-def test_feedback_verdicts_become_training_rows(seeded):
-    """The user's ✓/✗ judgments are the highest-signal labels in the system.
-    They must reach the dataset, with 'no' as an explicit hard negative rather
-    than merely being withheld from the negative pool."""
-    from database.models import get_conn, upsert_pair_feedback
-    from matcher.features import build_dataset
-    import json
-
-    db_path, ids = seeded
-    # 3 loves the mixes do not document, and 2 rejections.
-    upsert_pair_feedback(ids[2], ids[1], "love", db_path=db_path)
-    upsert_pair_feedback(ids[4], ids[3], "ok", db_path=db_path)
-    upsert_pair_feedback(ids[6], ids[5], "love", db_path=db_path)
-    upsert_pair_feedback(ids[2], ids[3], "no", db_path=db_path)
-    upsert_pair_feedback(ids[4], ids[5], "no", db_path=db_path)
-
-    ds = build_dataset(name="bbm", neg_ratio=5, seed=1, db_path=db_path)
-    # 3 documented + 3 user positives.
-    assert ds["n_pos_mixes"] == 3
-    assert ds["n_pos_user"] == 3
-    assert ds["n_pos"] == 6
-    # Both rejections are carried as hard negatives, on top of the sampled ones.
-    assert ds["n_neg_user"] == 2
-    assert ds["n_neg"] == ds["n_neg_user"] + ds["n_neg_sampled"]
-
-    conn = get_conn(db_path)
-    row = conn.execute("SELECT config_json FROM datasets WHERE id=?",
-                       (ds["id"],)).fetchone()
-    conn.close()
-    cfg = json.loads(row["config_json"])
-    assert cfg["n_pos_user"] == 3 and cfg["n_neg_user"] == 2
-
-
-def test_rejected_pair_is_never_a_positive(seeded):
-    """A documented mashup the user rejected by ear is not a positive. Their
-    taste is the target; a contradictory label pair teaches nothing."""
-    from database.models import upsert_pair_feedback
-    from matcher.features import build_dataset
-    db_path, ids = seeded
-    # ids[1] over ids[2] is a trusted documented positive in the fixture.
-    upsert_pair_feedback(ids[1], ids[2], "no", db_path=db_path)
-
-    ds = build_dataset(name="bbm", neg_ratio=5, seed=1, db_path=db_path)
-    assert ds["n_pos_mixes"] == 2          # was 3
-    assert ds["n_neg_user"] == 1
-
-
-def _read_dataset(path):
-    """The dataset as a list of dicts. T2.5 writes CSV: a human can open it,
-    check the label balance and sort by a feature without a Python session."""
-    import csv
-    with open(path, newline="", encoding="utf-8") as fh:
-        return list(csv.DictReader(fh))
-
-
-def test_judged_pairs_never_sampled_as_negatives(seeded):
-    """A pair with a real label must not also be drawn as a random negative.
-
-    neg_ratio is set high enough to exhaust the pool, so n_neg_sampled reports
-    the pool size exactly: 6×6 − 6 self − 4 documented = 26, and one more comes
-    off for the judged pair."""
-    from database.models import upsert_pair_feedback
-    from matcher.features import build_dataset
-    db_path, ids = seeded
-
-    baseline = build_dataset(name="a", neg_ratio=100, seed=1, db_path=db_path)
-    assert baseline["n_neg_sampled"] == 26
-
-    upsert_pair_feedback(ids[2], ids[1], "love", db_path=db_path)
-    ds = build_dataset(name="b", neg_ratio=100, seed=1, db_path=db_path)
-    assert ds["n_neg_sampled"] == 25
-
-    rows = _read_dataset(ds["file_path"])
-    assert len(rows) == ds["n_pos"] + ds["n_neg"]
-
-
-def test_groups_identify_mix_and_user_sources(seeded):
-    """GroupKFold needs a group per row: mashups from one mix are not
-    independent samples, and neither are the user's own judgments."""
-    from database.models import upsert_pair_feedback
-    from matcher.features import build_dataset
-    db_path, ids = seeded
-    upsert_pair_feedback(ids[2], ids[1], "love", db_path=db_path)
-
-    ds = build_dataset(name="bbm", neg_ratio=5, seed=1, db_path=db_path)
-    groups = [r["group"] for r in _read_dataset(ds["file_path"])]
-    assert any(g.startswith("mix:") for g in groups)
-    assert "user" in set(groups)
-
-
-def test_feedback_only_library_is_trainable(db_path):
-    """No documented mixes at all, but the user has judged pairs — that is a
-    trainable dataset. Previously this raised."""
-    from database.models import init_db, upsert_pair_feedback
-    from matcher.features import build_dataset
-    init_db(db_path)
-    a = _add_song(db_path, 1, bpm=120.0, camelot="8A")
-    b = _add_song(db_path, 2, bpm=121.0, camelot="8A")
-    upsert_pair_feedback(a, b, "love", db_path=db_path)
-
-    ds = build_dataset(name="bbm", neg_ratio=5, seed=1, db_path=db_path)
-    assert ds["n_pos"] == 1 and ds["n_pos_user"] == 1 and ds["n_pos_mixes"] == 0
 
 
 def test_pinned_sections_drive_the_feature_vector():
@@ -404,41 +241,6 @@ def test_unresolvable_pin_falls_back_to_default_pick():
     stale = pair_features(top, bed, top_sections, bed_sections,
                           top_section_idx=99, bed_section_idx=99)
     assert stale == default
-
-
-# ── Phase F: grouped CV, calibration, reasons, wider gate ────────────────────
-
-def test_cv_is_grouped_by_mix_not_random(seeded):
-    """Two mashups from one Big Bootie set are not independent samples: the
-    DJ's taste, era, tempo range and often key are shared. A random split puts
-    siblings on both sides and reports "I recognise this mix", not "I can rank
-    a pair"."""
-    from database.models import get_conn, upsert_pair_feedback
-    from matcher.features import build_dataset
-    from matcher.model_scorer import train
-    db_path, ids = seeded
-    # Enough user rows for a second group and a real held-out split.
-    for v, i in ((ids[2], ids[1]), (ids[4], ids[3]), (ids[6], ids[5])):
-        upsert_pair_feedback(v, i, "love", db_path=db_path)
-
-    ds = build_dataset(name="bbm", neg_ratio=5, seed=1, db_path=db_path)
-    model = train(ds["id"], algo="logreg", db_path=db_path)
-    cv = model["metrics"].get("cv")
-    assert cv is not None
-    assert cv["n_groups"] >= 2
-    assert cv["n_folds"] >= 1
-    assert "GroupKFold" in cv["scheme"] or "too few groups" in cv["scheme"]
-
-
-def test_metrics_report_whether_they_are_in_sample(seeded):
-    """An honest badge: "AUC 0.9 in-sample" and "AUC 0.9 cross-validated over
-    17 mixes" are very different claims."""
-    from matcher.features import build_dataset
-    from matcher.model_scorer import train
-    db_path, _ = seeded
-    ds = build_dataset(name="bbm", neg_ratio=5, seed=1, db_path=db_path)
-    model = train(ds["id"], algo="logreg", db_path=db_path)
-    assert "in_sample" in model["metrics"]
 
 
 def test_scores_stay_probabilities(seeded):
@@ -513,41 +315,3 @@ def test_there_is_no_separate_gate_for_a_model():
     import config
     assert not hasattr(config, "BPM_MAX_DIFF_MODEL")
     assert "bpm_max_diff_model" not in config._TUNABLE_FLOATS
-
-
-def test_dataset_is_csv_with_a_readable_header(seeded):
-    """T2.5 — a dataset is the one artifact a human might want to open."""
-    from matcher.features import FEATURE_NAMES, build_dataset
-    db_path, _ = seeded
-    ds = build_dataset(name="bbm", neg_ratio=5, seed=1, db_path=db_path)
-    assert Path(ds["file_path"]).suffix == ".csv"
-    rows = _read_dataset(ds["file_path"])
-    assert list(rows[0].keys()) == [*FEATURE_NAMES, "label", "group"]
-    assert {r["label"] for r in rows} == {"0", "1"}
-
-
-def test_legacy_npz_datasets_still_train(seeded, tmp_path):
-    """A stored artifact is the record of what a model was trained on; silently
-    refusing to load a pre-CSV one would strand it."""
-    import numpy as np
-    from database.models import get_conn
-    from matcher.features import FEATURE_NAMES, build_dataset
-    from matcher.model_scorer import train
-    db_path, _ = seeded
-
-    ds = build_dataset(name="bbm", neg_ratio=5, seed=1, db_path=db_path)
-    rows = _read_dataset(ds["file_path"])
-    X = np.array([[float(r[n]) for n in FEATURE_NAMES] for r in rows])
-    y = np.array([int(r["label"]) for r in rows])
-    legacy = tmp_path / "legacy.npz"
-    np.savez(legacy, X=X, y=y, groups=np.asarray([r["group"] for r in rows]),
-             feature_names=np.asarray(FEATURE_NAMES))
-
-    conn = get_conn(db_path)
-    conn.execute("UPDATE datasets SET file_path=? WHERE id=?",
-                 (str(legacy), ds["id"]))
-    conn.commit()
-    conn.close()
-
-    model = train(ds["id"], algo="logreg", db_path=db_path)
-    assert model["id"] and "roc_auc" in model["metrics"]

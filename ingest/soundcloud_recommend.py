@@ -10,7 +10,7 @@ already own.
 ``browse.*`` call, so the throttle, the response cache, the 429 backoff and the
 circuit breaker all apply unchanged. That matters more than usual: a fan-out is
 by definition many requests, and the scraped ``client_id`` it spends is the same
-one the frozen mixes auto-resolver depends on. Nothing here talks to
+one the frozen track resolver depends on. Nothing here talks to
 ``soundcloud_api`` and nothing here opens a socket of its own.
 
 **Only endpoints the app already uses in production.** Related tracks, a user,
@@ -113,7 +113,7 @@ def _fan_out(seeds: Sequence[Dict], on_step: Callable[[str], None],
     working feature and one that breaks whenever the library ages. The exception
     that does propagate is SoundCloudUnavailable: the breaker being open means
     the service is already telling us to stop, and continuing the loop would be
-    a request storm aimed at a client_id the mixes resolver also needs."""
+    a request storm aimed at a client_id the track resolver also needs."""
     pool: Dict[str, Dict] = {}
     skipped: List[Dict] = []
     used = 0

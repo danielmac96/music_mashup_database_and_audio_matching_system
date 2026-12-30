@@ -326,11 +326,11 @@ def test_the_cached_list_follows_the_library_and_gzips(app):
     assert "content-encoding" not in plain.headers and plain.json() == r.json()
 
 
-def test_the_mini_studio_starts_from_the_plans_lane_suggestions(app):
-    """The band arms a pair from the row's own numbers (useMiniStudio.
-    suggestionOf: semitone_shift, the recipe's rate and levels,
-    alignment_offset). Studio's grey ticks read plan.lanes for the same
-    pairing. The two must agree, or "↺ to suggestion" means two things."""
+def test_a_live_match_carries_the_plans_lane_suggestions(app):
+    """A match opens in Studio on the row's own numbers (semitone_shift, the
+    recipe's rate and levels, alignment_offset). Studio's grey ticks read
+    plan.lanes for the same pairing. The two must agree, or "suggested" means
+    two things."""
     client, models = app
     ids = _library(models)
     from matcher.match import score_all_pairs

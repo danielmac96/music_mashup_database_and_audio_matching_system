@@ -402,7 +402,7 @@ def recommend_from(req: RecommendRequest, background: BackgroundTasks) -> dict:
 
     Runs as a job: one request per seed at the browse layer's deliberate pace is
     tens of seconds, and that pacing exists to protect a client_id the frozen
-    mixes resolver shares. The result arrives on the job as `result`."""
+    track resolver shares. The result arrives on the job as `result`."""
     if not (req.song_ids or req.crate_id is not None or (req.url or "").strip()):
         raise HTTPException(
             status_code=400,

@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { api } from "../api";
 
 // A mode's saved view (GET/PUT /api/prefs/mode-views): the Parts tables'
-// filters and sorts, the dock's Tune weights. The Tracks view is
+// filters and sorts. The Tracks view is
 // useColumnWidths' (library-view). Read once per page load and shared; each
 // mode writes only its own entry, debounced, and a failed write is dropped —
 // a view is a convenience, never a record.

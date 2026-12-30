@@ -96,7 +96,6 @@ DB_PATH = Path(_db_val)
 # to the database by default, so a single volume mount persists everything.
 _data_val, _ = _resolve("MASHUP_DATA_DIR", "data_dir", str(DB_PATH.parent))
 DATA_DIR      = Path(_data_val)
-DATASETS_DIR  = DATA_DIR / "datasets"    # exported training sets (Phase 4)
 MODELS_DIR    = DATA_DIR / "models"      # learned pairwise models (Phase 5)
 
 # `configured` is True once the user has explicitly chosen an audio library
@@ -108,7 +107,7 @@ def ensure_dirs() -> None:
     """Create all working directories. Called at import (best-effort) and again
     after the wizard saves settings, so a freshly-chosen library folder exists."""
     for d in (RAW_DIR, STEMS_DIR, PREVIEWS_DIR, HOOKS_DIR,
-              DATASETS_DIR, MODELS_DIR):
+              MODELS_DIR):
         d.mkdir(parents=True, exist_ok=True)
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
@@ -172,9 +171,6 @@ def settings_provenance() -> dict:
            for name, spec in _TUNABLE_INTS.items()},
         "match_weights": {"value": current_match_weights(), "source": "settings"},
         "section_weights": {"value": current_section_weights(), "source": "settings"},
-        # Presence only, never the value — this response goes to the browser.
-        "firecrawl_api_key": {"value": bool(current_firecrawl_api_key()),
-                              "source": current_firecrawl_key_source()},
         "stem_format": {"value": STEM_FORMAT, "source": "code"},
         "configured": CONFIGURED,
         "settings_path": str(settings_path()),
@@ -433,37 +429,9 @@ AUTO_LINK_MIN_ARTIST   = 0.5
 
 # ── SoundCloud ────────────────────────────────────────────────────────────────
 # Reading SoundCloud needs no credentials: ingest/soundcloud_api.py scrapes a
-# working client_id out of SoundCloud's own public JS bundles, and both the
-# mixes auto-resolver and the Discovery browse layer use it. The app never
+# working client_id out of SoundCloud's own public JS bundles, and the
+# Discovery browse layer uses it. The app never
 # logs in and never writes to SoundCloud.
-
-# ── Firecrawl (1001tracklists structured scrape) ──────────────────────────────
-# Firecrawl's hosted stealth proxy renders + bypasses the Cloudflare Turnstile
-# that blocks a plain urllib GET of 1001tracklists. Needs an API key; ~9 credits
-# per page, so per-track link scraping is on-demand only (not a 216-page bulk).
-_fc_val, FIRECRAWL_KEY_SOURCE = _resolve("FIRECRAWL_API_KEY", "firecrawl_api_key", "")
-FIRECRAWL_API_KEY   = _fc_val
-FIRECRAWL_SCRAPE_URL = "https://api.firecrawl.dev/v2/scrape"
-
-
-def current_firecrawl_api_key() -> str:
-    """The key to use RIGHT NOW. The Mixes tab saves it to settings.json when an
-    import 501s and retries straight away, so callers must not read the
-    import-time constant above. A non-empty env var still wins (Docker .env
-    pinning); compose passes "" when .env has none, which counts as unset."""
-    env = (os.environ.get("FIRECRAWL_API_KEY") or "").strip()
-    if env:
-        return env
-    return str(_load_settings().get("firecrawl_api_key") or "").strip()
-
-
-def current_firecrawl_key_source() -> str:
-    """'env' | 'settings' | 'default', by the same lookup as the key itself."""
-    if (os.environ.get("FIRECRAWL_API_KEY") or "").strip():
-        return "env"
-    if str(_load_settings().get("firecrawl_api_key") or "").strip():
-        return "settings"
-    return "default"
 
 # ── Background processing ─────────────────────────────────────────────────────
 # Number of worker threads that drain the ingest→download→stems→analysis→structure
@@ -623,7 +591,7 @@ EXPLORE_EVERY = 8
 # P2.1 only just added, so until a library has been re-analysed they would be
 # scoring on missing data — and flipping them on before the backfill would move
 # every ranking in an existing library for reasons the user cannot see. Raise
-# them (Settings → Tuning, or here) once "Re-analyse" reports nothing stale.
+# them (settings.json, or here) once "Re-analyse" reports nothing stale.
 #
 # These stay at zero as the SHIPPED default even after a backfill, because the
 # right values are a property of a library, not of the code — settings.json is

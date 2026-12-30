@@ -9,7 +9,7 @@
 // only 3 of 10 results expose a `progressive` mp3; the rest are HLS and most
 // also carry DRM-encrypted variants. Resolving those ourselves would need
 // hls.js AND one extra api-v2 request per play against the scraped client_id
-// that the FROZEN mixes resolver shares — the one rate limit this repo refuses
+// that the FROZEN track resolver shares — the one rate limit this repo refuses
 // to spend. The widget costs zero api-v2 requests and plays everything.
 //
 // Nothing in here may ever learn about client_id, api-v2 or transcodings. A

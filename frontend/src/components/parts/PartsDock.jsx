@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PairCard } from "../PairCard";
-import { MiniStudio } from "../segments/MiniStudio";
 import { useSegmentMatches } from "../../hooks/useSegments";
 import { OTHER } from "../segments/segmentModel";
 import { keyOf, pairKey } from "../pairs/pairModel";
@@ -10,18 +9,17 @@ import { track, trackShown } from "../../events";
 // The pair dock in Parts mode (master plan 3A): a selected part's live
 // matches — every section on the other side, scored by the scorer's own
 // arithmetic (GET /api/segments/{id}/matches, readme §5.12) — as pair cards.
-// The focused card's expanded panel is the mini studio that used to sit under
-// the Segments tables: it loops the pair exactly as the card would, and moves
-// pitch, tempo, nudge, levels and the high-pass.
+// They loop on the app's one player and expand like the pair dock's; shaping
+// a pair is Studio's job (Open in Studio, or a double-click).
 //
-// Keys while the dock has the part: ↑↓ move · ⏎ open / close the audition
-// panel · 1–5 rate (again to clear) · [ ] next / previous match · space plays
-// the open panel (MiniStudio owns it) · esc closes the part.
+// Keys while the dock has the part: ↑↓ move · space loop · 1–5 rate (again to
+// clear) · [ ] next / previous match, the loop following · ⏎ expand · V/B
+// solo · esc closes the part.
 
 const STRETCH_STEPS = [["", "Any stretch"], ["2", "≤2 %"], ["4", "≤4 %"], ["6", "≤6 %"]];
 
-export function PartsDock({ part, role, ratings, notes, player, onOpenStudio, onClear,
-                            width = 400, active = true }) {
+export function PartsDock({ part, role, ratings, notes, player, onPlay, onOpenStudio, onClear,
+                            durationOf = () => null, width = 400, active = true }) {
   const [opts, setOpts] = useState({ maxStretch: "", transpose: true, tiers: [] });
   const [cursor, setCursor] = useState(0);
   const [open, setOpen] = useState(false);
@@ -41,8 +39,23 @@ export function PartsDock({ part, role, ratings, notes, player, onOpenStudio, on
   useEffect(() => { if (matches.rows?.length) trackShown(matches.rows, "parts"); }, [matches.rows]);
 
   const focused = rows[Math.min(cursor, rows.length - 1)] || null;
-  const armed = open ? focused : null;
+  const audio = player.pair;
+  const looping = (c) => Boolean(c) && audio.playing
+    && player.kind === "pair" && player.source.key === keyOf(c);
   const step = (d) => setCursor((c) => Math.max(0, Math.min(rows.length - 1, c + d)));
+  // [ ]: step, and if this match was looping the next one loops instead, so
+  // the list can be judged without starting each one by hand.
+  const stepLoop = (d) => {
+    const next = rows[Math.max(0, Math.min(rows.length - 1, cursor + d))];
+    if (next && next !== focused && looping(focused)) onPlay(next);
+    step(d);
+  };
+  const openStudio = (c) => {
+    player.stop();
+    track("open_studio", c, { context: "parts" });
+    onOpenStudio(c);
+  };
+  const solo = (m) => audio.setStemMode(audio.stemMode === m ? "both" : m);
 
   useEffect(() => {
     if (!active || !part) return undefined;
@@ -52,8 +65,11 @@ export function PartsDock({ part, role, ratings, notes, player, onOpenStudio, on
         || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.dataset?.segTable))) return;
       if (e.key === "ArrowDown") { e.preventDefault(); step(1); }
       else if (e.key === "ArrowUp") { e.preventDefault(); step(-1); }
-      else if (e.key === "]") { e.preventDefault(); step(1); }
-      else if (e.key === "[") { e.preventDefault(); step(-1); }
+      else if (e.key === "]") { e.preventDefault(); stepLoop(1); }
+      else if (e.key === "[") { e.preventDefault(); stepLoop(-1); }
+      else if (e.key === " " && focused) { e.preventDefault(); onPlay(focused); }
+      else if (e.key === "v" || e.key === "V") { e.preventDefault(); solo("vox"); }
+      else if (e.key === "b" || e.key === "B") { e.preventDefault(); solo("bed"); }
       else if (e.key === "Enter" && focused) {
         e.preventDefault();
         setOpen((o) => { if (!o) track("expand", focused, { context: "parts" }); return !o; });
@@ -136,28 +152,21 @@ export function PartsDock({ part, role, ratings, notes, player, onOpenStudio, on
                 reasons={ratings.reasonsOf ? ratings.reasonsOf(c) : []}
                 onReason={ratings.toggleReason ? (r) => ratings.toggleReason(c, r) : null}
                 focused={i === cursor}
-                playing={false}
+                expanded={open && i === cursor}
+                playing={looping(c)}
                 onSelect={() => setCursor(i)}
                 onToggle={() => { setCursor(i); setOpen((o) => (i === cursor ? !o : true)); }}
-                onPlay={() => { setCursor(i); setOpen(true); }}
-                onStudio={() => { track("open_studio", c, { context: "parts" }); onOpenStudio(c); }}
+                onPlay={() => { setCursor(i); onPlay(c); }}
+                onStudio={() => { setCursor(i); openStudio(c); }}
                 note={notes ? notes.noteOf(c) : ""}
                 onNote={notes ? (n) => notes.save(c, n) : null}
-                tuneBase={matches.meta?.tune || null} />
-              {armed && i === cursor && keyOf(armed) === keyOf(c) && (
-                <div className="parts-audition">
-                  <MiniStudio pair={armed} lead={role}
-                    sel={{ [role]: part, [other]: null }}
-                    player={player} active={active} ratings={ratings} notes={notes}
-                    onOpenStudio={onOpenStudio} onNext={() => step(1)} onPrev={() => step(-1)} />
-                </div>
-              )}
+                durationOf={durationOf} tuneBase={matches.meta?.tune || null} />
             </div>
           ))}
         </div>
       </div>
       <div className="pd-keys">
-        <span className="mono">↑↓ move · ⏎ audition · space play · 1–5 rate · [ ] next / previous · esc close</span>
+        <span className="mono">↑↓ move · space loop · 1–5 rate · [ ] next / previous · ⏎ expand · V/B solo · esc close</span>
       </div>
     </aside>
   );

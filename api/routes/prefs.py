@@ -185,16 +185,16 @@ def delete_filter_preset(preset_id: str) -> dict:
     return {"ok": True, "id": preset_id}
 
 
-# ── Per-mode views: Parts filters and sorts, the dock's Tune weights ─────────
+# ── Per-mode views: Parts filters and sorts ─────────────────────────────────
 #
 # The Tracks view (columns, order, widths, sort) is library_view above. The
 # other modes keep theirs here, one entry per mode, each written on its own so
-# the Parts tables and the dock's Tune drawer never overwrite each other (or
-# the Tracks view, which its own PUT replaces whole). Opaque to the server,
+# no mode overwrites another's (or the Tracks view, which its own PUT replaces
+# whole). Opaque to the server,
 # like a preset's filters; null clears one.
 
 MODE_VIEWS_KEY = "mode_views"
-MODE_VIEWS = ("parts", "tune")
+MODE_VIEWS = ("parts",)
 
 
 @router.get("/mode-views")

@@ -295,7 +295,7 @@ def test_a_missing_stem_is_still_a_clean_error(tmp_path, monkeypatch):
 
 
 def test_concurrent_renders_of_one_clip_all_succeed(tmp_path, monkeypatch):
-    """The dock preloads the next rows' clips and the Segments mini studio
+    """The dock preloads the next rows' clips and the parts dock
     asks for the same windows, so one clip is often requested twice at once.
     Both renders wrote the same `.part` file: one published a clip still being
     written (served truncated), the other found its .part renamed away (404).

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PairCard } from "./PairCard";
-import { TuneDrawer } from "./pairs/TuneDrawer";
 import { JobBadge } from "./JobBadge";
 import {
   DOCK_FILTERS, ORDERS, activeFilterCount, loadedFilterCount, pairQuery, sideCount,
@@ -27,7 +26,7 @@ const DOCK_MIN = 320;
 const DOCK_MAX = 640;
 const DOCK_DEFAULT = 400;
 
-const KEYS = "↑↓ move · ←→ pairing · space loop · 1–5 rate · q–u why · ⏎ expand · V/B solo · h hide · c compare";
+const KEYS = "↑↓ move · ←→ pairing · space loop · 1–5 rate · q–u why · ⏎ expand · V/B solo · h hide";
 
 // Values offered by the library-wide menus. Bands, not free ranges, because
 // they are what the server accepts (database/models.py ERA_BANDS etc.).
@@ -120,7 +119,7 @@ function useDockWidth() {
 export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
                           onClearScope = null, freshness = null,
                           notes = null,
-                          onCompare = null, durationOf = () => null, tracks = null }) {
+                          durationOf = () => null, tracks = null }) {
   const { order, setOrder, rows, loading, error, cursor, setCursor, armedKey,
           play, openStudio, hide, unhide, audio, filters, setFilters, resetFilters,
           perVocal, hasMore, loadMore, loadingMore, exportBatch, expanded, toggleExpand,
@@ -128,7 +127,6 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
   const listRef = useRef(null);
   const { width, onResize } = useDockWidth();
   const [open, setOpen] = useState(false);
-  const [tuneOpen, setTuneOpen] = useState(false);
   const [side, setSideTab] = useState("v");
   const [search, setSearch] = useState(filters.search);
   const [options, setOptions] = useState(null);
@@ -278,9 +276,8 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
         onStudio={() => { setCursor(i); openStudio(c); }}
         note={notes ? notes.noteOf(c) : ""}
         onNote={notes ? (n) => notes.save(c, n) : null}
-        onCompare={onCompare ? () => onCompare(c) : null}
         onHide={() => (dock.isHidden(c) ? unhide(c) : hide(c))}
-        durationOf={durationOf} tuneBase={dock.tuneW || dock.tuneBase} />,
+        durationOf={durationOf} tuneBase={dock.tuneBase} />,
     );
   });
 
@@ -378,14 +375,9 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
               <option key={id} value={id} title={why}>{id === "score" ? "Sort: Easy first" : label}</option>
             ))}
           </select>
-          <button className={`pd-exportbtn${tuneOpen || dock.tuneW ? " on" : ""}`}
-            aria-expanded={tuneOpen} onClick={() => { setTuneOpen((o) => !o); setOpen(false); }}
-            title="Tune: weight sliders that re-rank the loaded pairs instantly; Apply to library re-scores">
-            {dock.tuneW ? "Tuned ▾" : "Tune ▾"}
-          </button>
           <button className={`pd-exportbtn${exportOpen ? " on" : ""}`}
             onClick={() => setExportOpen((o) => !o)}
-            title="Export the top pairs under these filters: CSV, cue sheet, rekordbox, Serato, Traktor or FL session folders">
+            title="Export the top pairs under these filters: CSV or FL session folders">
             Export ▾
           </button>
         </div>
@@ -409,20 +401,13 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
             </div>
             <div className="pd-exportrow">
               <span className="muted">as a file</span>
-              {[["csv", "CSV", "One row per pair: both sides, sections, landing key and tempo, bed transpose, harmony, note"],
-                ["cue", "cue sheet", "A timed running order you can read or paste into a tracklist"],
-                ["rekordbox", "rekordbox", "rekordbox XML: each vocal's acapella and each bed, with a beat grid and a hot cue at the paired section"],
-                ["serato", "Serato", "A Serato crate of the same files, in order — put it in _Serato_/Subcrates"],
-                ["traktor", "Traktor", "A Traktor collection (.nml) with tempo, key and a hot cue at each paired section"]]
-                .map(([fmt, label, why]) => (
-                  <button key={fmt} className="ui-btn" title={why} disabled={!rows.length || perVocal}
-                    onClick={() => { trackEach("export", rows.slice(0, exportN), "dock");
-                      api.exportPairs(rows.slice(0, exportN), fmt, "pairs")
-                      .then((r) => r.skipped && toast(`${r.skipped} track(s) skipped — no audio on disk`))
-                      .catch((e) => toast(`Export failed: ${e.message}`)); }}>
-                    {label}
-                  </button>
-                ))}
+              <button className="ui-btn" disabled={!rows.length || perVocal}
+                title="One row per pair: both sides, sections, landing key and tempo, bed transpose, harmony, note"
+                onClick={() => { trackEach("export", rows.slice(0, exportN), "dock");
+                  api.exportPairs(rows.slice(0, exportN))
+                    .catch((e) => toast(`Export failed: ${e.message}`)); }}>
+                CSV
+              </button>
             </div>
             <div className="pd-exportrow">
               <span className="muted">for FL Studio</span>
@@ -480,16 +465,6 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
       )}
 
       <div className="pd-listwrap">
-        {tuneOpen && (
-          <TuneDrawer base={dock.tuneBase} value={dock.tuneW} onChange={dock.setTuneW}
-            onClose={() => setTuneOpen(false)} />
-        )}
-        {dock.tuneW && !tuneOpen && (
-          <div className="pd-tuned">
-            <span>Re-ranked by your tuned weights — not saved.</span>
-            <button className="ui-link" onClick={() => dock.setTuneW(null)}>Back to the server's order</button>
-          </div>
-        )}
         {open && (
           <div className="pd-filters">
             <div className="pd-fhead"><b>Pair filters</b>

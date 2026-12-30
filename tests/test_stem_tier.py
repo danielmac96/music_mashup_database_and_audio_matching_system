@@ -165,17 +165,17 @@ def test_a_failed_remap_rolls_the_new_sections_back(env, monkeypatch):
     assert _feedback(models)[0]["vocal_section"] == 1
 
 
-def test_the_dataset_ignores_the_indexes_of_a_stale_judgement(env):
+def test_training_ignores_the_indexes_of_a_stale_judgement(env):
     models, _ = env
     v, b = _songs(models)
     models.replace_sections(v, _secs((0, 60), (60, 120)))
     models.upsert_pair_feedback(v, b, "love", vocal_section=0, inst_section=0)
     models.replace_sections(v, _secs((0, 30), (30, 90), (90, 120)))
-    from matcher.features import _feedback_pairs
+    from matcher.learning import STRONG_LABELS, strong_labels
     conn = models.get_conn()
-    pos, _neg = _feedback_pairs(conn)
+    labels = strong_labels(conn)
     conn.close()
-    assert pos == [(v, b, None, None)]
+    assert labels == [((v, b, None, None), STRONG_LABELS["love"])]
 
 
 # ── Vocal measures ────────────────────────────────────────────────────────────

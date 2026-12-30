@@ -13,23 +13,23 @@ import { api } from "../api";
 // At the bottom: the pipeline readout (opens the Queue), the scorer line, and
 // ⌘K / ◇ styleguide (dev builds) / ? help / ⚙ settings / «».
 
-// The destinations, in the order the work happens (master plan 3A): get music
-// in (Library, Discover), find a pair to build (Find a match), build (Studio),
-// the documented mixes, and the pipeline. Segments became the Library's Parts mode and Analysis its column
-// picker, Track detail's Compare and the Queue's status strip;
+// Five destinations, in the order the work happens: get music in (Library,
+// Discover), find a pair to build (Find a match), build (Studio), and the
+// pipeline. Segments became the Library's Parts mode, Analysis its column
+// picker and the Queue's status strip;
 // RETIRED_ROUTES sends anything that still asks for them to the new home.
 const NAV = [
   ["library", "Library", "▤"],
   ["discovery", "Discover", "⌕"],
   ["match", "Find a match", "⇅"],
   ["studio", "Studio", "◫"],
-  ["mixes", "Mixes", "≡"],
   ["queue", "Queue", "⧗"],
 ];
 export const NAV_ITEMS = NAV;
 export const RETIRED_ROUTES = {
   segments: { route: "library", mode: "vocal", why: "Segments is now Library → Vocal parts / Bed parts" },
-  analysis: { route: "library", columns: true, why: "Analysis is now Library → Columns ▾ and Track detail → Compare with…" },
+  analysis: { route: "library", columns: true, why: "Analysis is now Library → Columns ▾" },
+  mixes: { route: "library", why: "Mixes was removed; the songs you imported from mixes are in the Library" },
   sets: { route: "library", keepers: true, why: "Sets were removed; ★ Keepers holds your pairs" },
 };
 
@@ -165,8 +165,8 @@ export function Sidebar({ route, onRoute, counts = {}, children,
             </span>
             {tuning && (
               <span className={`rail-tuning${tuning.loved >= tuning.need && tuning.rejected >= tuning.need ? " ready" : ""}`}
-                title={`The term report (⚙ Tuning) reads which scoring terms agree with your ears once it has ${tuning.need} pairs rated 4–5★ and ${tuning.need} rated 1–2★`}>
-                tuning ♥ {Math.min(tuning.loved, tuning.need)}/{tuning.need} ✗ {Math.min(tuning.rejected, tuning.need)}/{tuning.need}
+                title={`Settings → Learning names the scoring terms that agree with your ears once it has ${tuning.need} pairs rated 4–5★ and ${tuning.need} rated 1–2★`}>
+                learning ♥ {Math.min(tuning.loved, tuning.need)}/{tuning.need} ✗ {Math.min(tuning.rejected, tuning.need)}/{tuning.need}
               </span>
             )}
           </div>

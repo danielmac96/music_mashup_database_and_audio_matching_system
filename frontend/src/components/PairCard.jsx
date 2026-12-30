@@ -7,7 +7,7 @@ import {
   tierOf,
 } from "./pairs/pairModel";
 import { compatColor, fmtTime } from "../theme";
-import { whyTerms } from "../tune";
+import { whyTerms } from "../why";
 
 // One pair, as a card — variant C of the revamp: each side on its own line with
 // its own genre, key and BPM in aligned columns, then a result line (match %,
@@ -87,7 +87,7 @@ function PairingSteps({ c, index, count, onStep }) {
 // the song-level match terms, the section fit, the vacated slot, the effort
 // discount and the learned model's adjustment (score_total − score_rule), from
 // the per-term values on the row and the weights the dock ranked with
-// (tune.whyTerms). It explains a rank; it never computes one.
+// (why.whyTerms). It explains a rank; it never computes one.
 const WHY_PARTS = [
   ["match", "match", "Song-level match terms: tempo, key / measured harmony, energy, room"],
   ["section", "section", "Section fit: label, length, voice, timing"],
@@ -121,7 +121,7 @@ function WhyBar({ c, base }) {
 export function PairCard({ candidate: c, rating, onRate, focused = false, expanded = false,
                            playing = false, onSelect, onToggle, onPlay, onStudio,
                            onHide = null,
-                           note = "", onNote = null, onCompare = null,
+                           note = "", onNote = null,
                            reasons = [], onReason = null, durationOf = () => null,
                            hidden = false, justRated = false, optionIndex = 0,
                            optionCount = 1, onStep = null, tuneBase = null }) {
@@ -236,14 +236,14 @@ export function PairCard({ candidate: c, rating, onRate, focused = false, expand
       {expanded && (
         <Expanded c={c} rating={rating} note={note} onNote={onNote} reasons={reasons}
           onReason={onReason} onStudio={onStudio}
-          onCompare={onCompare} onHide={onHide} durationOf={durationOf} hidden={hidden} />
+          onHide={onHide} durationOf={durationOf} hidden={hidden} />
       )}
     </div>
   );
 }
 
 function Expanded({ c, rating, note, onNote, reasons, onReason, onStudio,
-                    onCompare, onHide, durationOf, hidden }) {
+                    onHide, durationOf, hidden }) {
   const [draft, setDraft] = useState(note || "");
   useEffect(() => { setDraft(note || ""); }, [note]);
   const h = harmonyOf(c);
@@ -368,10 +368,6 @@ function Expanded({ c, rating, note, onNote, reasons, onReason, onStudio,
 
       <div className="pcx-actions">
         <button className="btn-primary" onClick={onStudio} title="Open both tracks in Studio">Open in Studio</button>
-        {onCompare && (
-          <button className="ui-btn" onClick={onCompare} aria-label="Compare"
-            title="Compare the two tracks in Analysis (c)">⇄</button>
-        )}
         {onNote && (
           <input className="pcx-note grow" value={draft}
             placeholder="Note — opener · use the 2nd chorus"

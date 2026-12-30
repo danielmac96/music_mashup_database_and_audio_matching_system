@@ -62,7 +62,7 @@ def _extract_ytdlp_errors(output: str) -> list[str]:
 
 
 # The classes are the shared vocabulary in ingest/errors.py — the preview,
-# Discover and the Mixes scrape describe a failure in the same words.
+# Discover and the paste preview describe a failure in the same words.
 from ingest.errors import ERROR_CLASSES as _ERROR_CLASSES  # noqa: E402
 
 # Failure kinds where SoundCloud has the track but won't serve it — a

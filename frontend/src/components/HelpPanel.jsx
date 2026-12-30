@@ -15,15 +15,15 @@ const QUICK = [
   ["Listen", "Click a track, then space on a pair in the dock. Rate 1–5; q w e r tag why."],
   ["Build", "Double-click a pair to open it in Studio, conformed and lined up. Render ▾ a WAV or an FL session."],
   ["Or just ask", "Find a match: pick a genre, a tempo and an energy, and get a handful of mashups to try."],
-  ["Or mix parts", "Library → Vocal parts (or Bed parts): pick a section and the dock ranks the beds that fit it. ⏎ on one opens the mini studio inside its card."],
+  ["Or mix parts", "Library → Vocal parts (or Bed parts): pick a section and the dock ranks the beds that fit it. Space loops one."],
 ];
 
 const STEPS = [
   ["Get tracks in", "Library → ＋ Import: paste a SoundCloud or YouTube link (a track or a whole set), or dig in Discover and import your shortlist. Each track downloads, splits into a vocal and an instrumental stem, and is analysed — tempo, key, sections. The Queue (or the rail's pipeline readout) shows where each one is."],
   ["Score the library", "The dock's ↻ Re-score (or ⚙ → Score library). Every vocal section is tried over every instrumental section; the best pairings land in the pair dock on the right of the Library."],
   ["Audition pairs", "In the dock, ↑↓ moves, space loops the pair (the vocal's section over the bed's), 1–5 rates it and moves on, and q w e r… tag why on the pair you just rated. Select a library row to see the pairs for that track — it opens on the side holding its best pair."],
-  ["Keep the good ones", "★ Keepers lists what you rated 4–5 — the pairs worth building. Export ▾ writes them (or the dock's top N) as a cue sheet, CSV, rekordbox, Serato, Traktor or FL sessions."],
-  ["Mix and match parts", "Library → Vocal parts / Bed parts: every section of every song in one table, searched with the same words as the Library. Pick a chorus acapella and the dock ranks the bed sections that fit it — scored live, so pairs Score library left out still show. ⏎ on a match opens the mini studio in its card: transpose, tempo, nudge, levels, high-pass, then Open in Studio."],
+  ["Keep the good ones", "★ Keepers lists what you rated 4–5 — the pairs worth building. Export ▾ writes them (or the dock's top N) as a CSV or FL sessions."],
+  ["Mix and match parts", "Library → Vocal parts / Bed parts: every section of every song in one table, searched with the same words as the Library. Pick a chorus acapella and the dock ranks the bed sections that fit it — scored live, so pairs Score library left out still show. Space loops a match; Open in Studio shapes it."],
   ["Build it", "⏎ expands a card; Open in Studio lays the pair out conformed and lined up. Nudge, transpose, trim or extend, fade, high-pass the bed, add a second vocal from ＋ Add, then Render ▾ a WAV, stems or an FL Studio session."],
 ];
 
@@ -47,14 +47,13 @@ const GLOSSARY = [
 const KEYS = [
   ["Library table", "↑↓ move · PgUp/PgDn · Home/End · space preview the hook · ⏎ open the track · esc clear the selection · tab → the pair dock"],
   ["Library search", "type 8A 124-128 house 2015+ vox stems rated — read as filters; the dock and Parts read the same words (dropin strong free loved q60+) · ⏎ pin them · ↓ into the table · esc clear"],
-  ["Parts (Library → Vocal / Bed parts)", "↑↓ move in the table · click a part: the dock ranks its partners · in the dock ↑↓ move · ⏎ open the audition panel · space play it · 1–5 rate · [ ] next / previous match · esc clear the part"],
+  ["Parts (Library → Vocal / Bed parts)", "↑↓ move in the table · click a part: the dock ranks its partners · in the dock ↑↓ move · space loop · V/B solo · ⏎ expand · 1–5 rate · [ ] next / previous match · esc clear the part"],
   ["Track detail", "space play the hook · esc back to the Library (same selection and scroll) · click a section block to loop it · click or drag the structure to scrub · the dock's keys still work beside it"],
   ["Track detail · overlay", "with the Try-a-vocal panel focused: ←→ step partners · ⇧←/⇧→ or drag the vocal to move it by bars · [ ] another of its phrases · click a bar to play from there · space play · V/B solo · O hear the bed's original vocal instead (A/B) · 1–5 rate · ⏎ open in Studio at this placement · esc leave the panel"],
   ["Queue", "↑↓ move (opens the inspector) · ⏎ open the track · r retry a failed track · esc close the inspector"],
   ["Discover", "⏎ search (or paste a link) · ↓ into the results · ↑↓ move · x shortlist · ⏎ preview a track, open a set or artist · / back to the search"],
   ["Find a match", "arrows move · space loop · 1–5 rate (again to clear) · ⏎ expand the card · h hide · double-click open in Studio"],
-  ["Mixes › Match", "click a vocal, then the bed it went over · esc cancel the pick · ctrl/⌘+Z undo the last move"],
-  ["Pair dock", "↑↓ move · ←→ step through the two songs' other section pairings (the ‹ ● ○ › dots) · space loop · 1–5 rate and move on (again to clear) · q–u tag why (8 s after a rating) · ⏎ expand the card · double-click open in Studio · V/B solo vocal/bed · h hide · c compare the two tracks (Track detail → Compare with…) · Tune ▾ re-ranks the loaded pairs by your weights"],
+  ["Pair dock", "↑↓ move · ←→ step through the two songs' other section pairings (the ‹ ● ○ › dots) · space loop · 1–5 rate and move on (again to clear) · q–u tag why (8 s after a rating) · ⏎ expand the card · double-click open in Studio · V/B solo vocal/bed · h hide"],
   ["Studio", "space play · ←/→ nudge the selected lane a beat (shift: a bar) · m mute · s solo · ⏎ next pair · del remove the lane · L loop · [ ] timing options · 1–6 jump · ctrl/⌘+Z undo · shift+ctrl/⌘+Z redo · drag a clip (alt: off the grid) · drag an edge to trim or extend · alt+click a beat line sets bar 1"],
   ["Everywhere", "⌘K / ctrl+K command palette (↑↓ move · ⏎ open · esc close) · / focus search · space play/pause the player bar · esc back one layer · ? this help"],
   ["Player bar", "click or drag the strip to seek · ←/→ nudge 5 s (shift 15 s) · Home to the start"],

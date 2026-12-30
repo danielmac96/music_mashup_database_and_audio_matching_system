@@ -7,7 +7,7 @@
 // it if it had survived. Tight keeps the gate for the days you only want pairs
 // that need no transpose at all.
 //
-// Shared by Settings → Tuning and the dock's Re-score pill, so a re-score from
+// Shared by Settings and the dock's Re-score pill, so a re-score from
 // either uses the width last chosen. The choice is a per-browser convenience.
 export const MATCH_PRESETS = [
   { label: "Tight", bpm: 8, key: 0.75 },

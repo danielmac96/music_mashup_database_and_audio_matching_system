@@ -149,7 +149,7 @@ export function Styleguide() {
             onPlay={noop} onStudio={noop} />
           <PairCard candidate={SAMPLE_PAIR} rating={4} onRate={noop} onToggle={noop}
             onPlay={noop} onStudio={noop} expanded focused
-            onCompare={noop} onHide={noop} onNote={noop} onReason={noop} />
+            onHide={noop} onNote={noop} onReason={noop} />
         </div>
       </section>
 

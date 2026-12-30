@@ -2,7 +2,7 @@
 
 Each kept pairing's best 8- or 16-bar window is a stretch of its own
 placement; the listing's play spans start at its first phrase (pickup kept)
-and stop at its end, and every consumer — the dock loop, the mini studio,
+and stop at its end, and every consumer — the docks' loop,
 Studio and the FL session — reads those spans rather than the sections'."""
 import importlib
 import importlib.util
@@ -72,7 +72,6 @@ def test_every_consumer_stops_where_the_window_ends():
     hook = _read("hooks/useHookAudition.js")
     assert "export function playEndsOf(c)" in hook
     assert 'hookUrl(c.vocal_song_id, "vocals", vStart, vEnd)' in hook
-    assert "vEnd: playEndsOf(pair)[0], bEnd: playEndsOf(pair)[1]," in _read("hooks/useMiniStudio.js")
     studio = _read("components/MixStudio.jsx")
     assert "vocal: { offsetSec: vOff, clipStart: vClip, clipEnd: vEnd }," in studio
     assert "const windowed = placed && opt.vocal_play_end != null && opt.bed_play_end != null;" in studio

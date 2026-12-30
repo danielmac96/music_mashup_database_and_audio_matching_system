@@ -30,15 +30,14 @@ def test_attribute_columns_are_keyed_by_id():
     assert "`attr:${a.id}`" in js
 
 
-def test_analysis_is_folded_into_library_track_detail_and_queue():
+def test_analysis_is_folded_into_the_library_and_queue():
     """Master plan 3A: the attribute catalogue is the Library's column/filter
-    picker, Compare is Track detail's "Compare with…", the status strip is in
-    the Queue and Settings; the old route redirects."""
+    picker, the status strip is in the Queue and Settings; the old route
+    redirects."""
     nav, app = _read("shell/Sidebar.jsx"), _read("App.jsx")
     assert 'analysis: { route: "library", columns: true' in nav
     assert 'route === "analysis"' not in app
     assert "<AttributesPanel" in _read("components/LibraryScreen.jsx")
-    assert "<TrackCompare" in _read("components/TrackDetail.jsx")
     assert app.count("<AnalyzerStatus status={analyzer.status}") == 2
     assert "{analyzer}" in _read("components/QueueScreen.jsx")
 
@@ -90,16 +89,3 @@ def test_table_cells_are_compact_and_small_numbers_stay_readable():
     assert 'w: a.kind === "number" ? 70 : 110' in screen      # text columns are wider
     tt = _read("components/TrackTable.jsx")
     assert "fmtAttr(col.attr, v, false)" in tt
-
-
-def test_compare_says_whether_the_two_tracks_mash():
-    """Comparing two tracks stopped at their attributes; it now shows the scored
-    pair both ways round, with a loop and a Studio hand-off."""
-    src = _read("components/AnalysisPanels.jsx")
-    assert "const verdict = (c, v, i) =>" in src and "<PairCard candidate={c}" in src
-    assert 'comboType: "vocal_over_instrumental"' in src
-    assert "one(a, b), one(b, a)" in src
-    assert "onPlayPair(c)" in src and "onOpenPair(c)" in src
-    assert "outside the tempo gate" in src and "two cuts of the same record" in src
-    app = _read("App.jsx")
-    assert "onPlayPairCompare={dock.play} onOpenPairCompare={pairToStudio}" in app

@@ -376,9 +376,10 @@ def test_the_frontend_vocabulary_matches_the_servers():
     events = sent & set(models.PAIR_EVENTS)
     contexts = sent & set(models.PAIR_EVENT_CONTEXTS)
     assert sent <= set(models.PAIR_EVENTS) | set(models.PAIR_EVENT_CONTEXTS), sent
-    # Everything the brief lists is written from somewhere.
-    assert events == set(models.PAIR_EVENTS), set(models.PAIR_EVENTS) - events
-    assert contexts == set(models.PAIR_EVENT_CONTEXTS)
+    # Everything is written from somewhere, except the names of removed
+    # screens: stored rows carry them, so the server keeps them for good (§7).
+    assert set(models.PAIR_EVENTS) - events == {"compare"}
+    assert set(models.PAIR_EVENT_CONTEXTS) - contexts == {"mixes"}
 
 
 def test_events_are_written_from_the_dock_track_detail_and_studio():
@@ -391,7 +392,6 @@ def test_events_are_written_from_the_dock_track_detail_and_studio():
     app = _read("App.jsx")
     assert 'dock.play(c, "track_detail")' in app
     assert 'track("open_studio", c, { context: "track_detail" })' in app
-    assert 'track("compare", c' in app
     studio = _read("components/MixStudio.jsx")
     assert 'track("render"' in studio and 'track("fl_export"' in studio
     assert studio.count('context: "studio"') == 2
@@ -480,37 +480,3 @@ console.log(JSON.stringify({ out, buffered, first, afterFlush, silent, skipped, 
     assert got["skipped"] == ["skip"]
     assert got["capped"] == got["max"]
     assert got["unhandled"] == 0
-
-
-@pytest.mark.skipif(NODE is None, reason="node is not installed here")
-def test_the_mini_studio_times_its_own_loop_on_its_own_channel(tmp_path):
-    """§9 item 14: the parts dock's mini studio plays on its own engine, so it
-    times its loop on its own channel. Its listen is a `loop_play` (context
-    parts), and the app player moving on never closes it — nor the reverse."""
-    mod = tmp_path / "events.mjs"
-    mod.write_text(_read("events.js"), encoding="utf-8")
-    script = tmp_path / "run.mjs"
-    script.write_text("""
-globalThis.fetch = () => Promise.reject(new Error("offline"));
-const ev = await import("./events.mjs");
-const a = { vocal_song_id: 1, inst_song_id: 2, vocal_section_idx: 0, inst_section_idx: 0 };
-const b = { vocal_song_id: 5, inst_song_id: 6, vocal_section_idx: 1, inst_section_idx: 1 };
-ev.noteListening({ key: "m", candidate: a, context: "parts" }, true, "mini");
-await new Promise((r) => setTimeout(r, 40));
-// The player starts something else and stops: the mini loop is untouched.
-ev.noteListening({ key: "p", candidate: b, context: "dock" }, true);
-ev.noteListening(null, false);
-const afterPlayer = ev.pending().map((e) => [e.event, e.context]);
-// The mini studio moves on: its loop closes, as a skip (well under 3 s).
-ev.noteListening(null, false, "mini");
-console.log(JSON.stringify({ afterPlayer, all: ev.pending().map((e) => [e.event, e.context, e.vocal_song_id]) }));
-""", encoding="utf-8")
-    done = subprocess.run([NODE, str(script)], capture_output=True, text=True,
-                          timeout=60, cwd=str(tmp_path))
-    assert done.returncode == 0, done.stderr
-    got = json.loads(done.stdout.strip().splitlines()[-1])
-    assert got["afterPlayer"] == [["skip", "dock"]]
-    assert got["all"] == [["skip", "dock", 5], ["skip", "parts", 1]]
-    mini = _read("components/segments/MiniStudio.jsx")
-    assert '{ key: listenKey, candidate: pair, context: "parts" }' in mini
-    assert 'noteListening(null, false, "mini")' in mini

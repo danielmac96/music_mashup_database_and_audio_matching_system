@@ -215,14 +215,14 @@ def test_the_dock_scopes_to_the_selected_track_server_side():
 def test_hiding_a_pair_is_reachable_and_reversible():
     """Hiding is a display preference, not a verdict: it is suppressed by SQL
     and never becomes training data. It is undone from the toast, from "Show
-    hidden" in the dock's filters, and in the Tuning panel."""
+    hidden" in the dock's filters, and in Settings."""
     hook = DOCK_HOOK[DOCK_HOOK.index("const bindKeys"):]
     assert 'e.key === "h"' in hook
     assert "api.hidePair" in DOCK_HOOK and "api.unhidePair" in DOCK_HOOK
     assert 'label: "Undo", onClick: () => unhide(candidate)' in DOCK_HOOK
     assert "h hide" in DOCK, "the footer must advertise the key it binds"
     assert '"showHidden", `Show hidden pairs' in DOCK
-    tuning = _read("components/TuningPanel.jsx")
+    tuning = _read("components/ScorePanel.jsx")
     assert "api.getHidden" in tuning
     assert "api.unhidePair" in tuning and "api.includeTrack" in tuning
 
@@ -252,21 +252,20 @@ def test_the_dock_resizes_and_remembers():
     assert 'className="pd-resize"' in DOCK
 
 
-def test_score_library_lives_with_the_knobs_it_re_applies():
-    """Settings keeps the button beside the weights it re-applies, outside the
-    collapsed body, and the dock's Re-score pill starts the SAME job: both go
-    through requestRescore → useFreshness, the one place that calls
+def test_score_library_is_in_settings_and_the_dock():
+    """Settings keeps the button, and the dock's Re-score pill starts the SAME
+    job: both go through requestRescore → useFreshness, the one place that calls
     api.startScoring, so there is one scoring job and the dock reloads when it
-    lands. It used to sit in a Discover pane, a screen away from the weights."""
-    tuning = _read("components/TuningPanel.jsx")
+    lands."""
+    tuning = _read("components/ScorePanel.jsx")
     assert "requestRescore" in tuning and "Score library" in tuning
     assert "MATCH_PRESETS" in tuning
-    body = tuning[tuning.index("<h3>Scoring &amp; tuning</h3>"):]
-    assert body.index("Score library") < body.index("{open && (")
+    # Saved weights stay in force; there is no slider to move them by accident.
+    assert 'type="range"' not in tuning and "saveSettings" not in tuning
     hook = _read("hooks/useFreshness.js")
     assert "api.startScoring" in hook and "onRescoreRequest" in hook
     # ...and nothing still sends the user to Discover to find it.
-    for rel in ("components/PairDock.jsx", "components/TuningPanel.jsx",
+    for rel in ("components/PairDock.jsx", "components/ScorePanel.jsx",
                 "components/TrackDetail.jsx"):
         src = _read(rel)
         assert "Score library" not in src or "Discover" not in src, rel

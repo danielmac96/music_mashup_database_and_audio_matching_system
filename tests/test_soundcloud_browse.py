@@ -359,7 +359,7 @@ def test_unavailable_is_a_soundcloud_error_subclass():
 # ── the frozen path ──────────────────────────────────────────────────────────
 
 def test_frozen_module_does_not_depend_on_browse():
-    """soundcloud_api feeds the mixes auto-resolver, which is
+    """soundcloud_api feeds the track resolver, which is
     frozen. The dependency runs browse -> api and must never reverse, or the
     throttle and breaker here would start governing that path's timing."""
     src = (ROOT / "ingest" / "soundcloud_api.py").read_text(encoding="utf-8")
@@ -394,7 +394,7 @@ def test_embeddable_is_carried_and_defaults_to_yes():
 def test_no_stream_url_is_ever_resolved():
     """The widget path must not grow into the one this repo refused: resolving
     `media.transcodings` would cost an extra api-v2 request per play against the
-    client_id the frozen mixes resolver shares."""
+    client_id the frozen track resolver shares."""
     src = (ROOT / "ingest" / "soundcloud_browse.py").read_text(encoding="utf-8")
     for banned in ("transcodings", "track_authorization", "progressive"):
         assert banned not in src, banned

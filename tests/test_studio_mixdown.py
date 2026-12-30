@@ -1,6 +1,5 @@
-"""Tests for the Studio mixdown endpoint, URL classification, and the pasted
-tracklist parser. Pure-Python paths only — the DSP render itself needs
-librosa and is exercised by hand, but request validation, parsing, and DB
+"""Tests for the Studio mixdown endpoint and URL classification. Pure-Python paths only — the DSP render itself needs
+librosa and is exercised by hand, but request validation and DB
 wiring must hold without the audio stack.
 """
 from pathlib import Path
@@ -13,7 +12,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from ingest.sources import classify_url  # noqa: E402
-from api.routes.mixes import _parse_tracklist  # noqa: E402
 
 
 # ── classify_url ──────────────────────────────────────────────────────────────
@@ -30,35 +28,6 @@ from api.routes.mixes import _parse_tracklist  # noqa: E402
 ])
 def test_classify_url(url, expected):
     assert classify_url(url) == expected
-
-
-# ── tracklist paste parser ────────────────────────────────────────────────────
-
-def test_parse_tracklist_variants():
-    text = (
-        "1. [0:00] Kanye West - Stronger\n"
-        "w/ [0:45] Whitney Houston - I Wanna Dance With Somebody\n"
-        "2. Avicii - Levels\n"
-        "follow us on twitter\n"
-        "3. 12:30 Zedd & Grey - The Middle\n"
-    )
-    rows = _parse_tracklist(text)
-    assert [r["title"] for r in rows] == [
-        "Stronger", "I Wanna Dance With Somebody", "Levels", "The Middle"]
-    expected = {"entry_index": 1, "cue_secs": 0.0, "is_overlay": False,
-                "artist": "Kanye West", "title": "Stronger"}
-    # Parser output grew extra fields (raw_label, is_id, …) — the original
-    # contract keys must still hold exactly.
-    assert {k: rows[0][k] for k in expected} == expected
-    assert rows[1]["is_overlay"] is True and rows[1]["cue_secs"] == 45
-    assert rows[3]["cue_secs"] == 12 * 60 + 30
-
-
-def test_parse_tracklist_html_and_dedupe():
-    html = "<li>Artist - Song</li><li>Artist - Song</li><li>Other - Tune</li>"
-    rows = _parse_tracklist(html)
-    assert [(r["artist"], r["title"]) for r in rows] == [
-        ("Artist", "Song"), ("Other", "Tune")]
 
 
 # ── mixdown endpoint validation ───────────────────────────────────────────────

@@ -18,7 +18,7 @@ async function downloadPost(url, body, fallbackName) {
   a.href = href; a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(href), 5000);
-  return { name, skipped: Number(res.headers.get("X-Skipped-Tracks") || 0) };
+  return { name };
 }
 
 async function jsonFetch(url, options = {}) {
@@ -38,9 +38,6 @@ async function jsonFetch(url, options = {}) {
   }
   return res.json();
 }
-
-// The file each export format downloads as (render/exports.py writes them).
-const EXPORT_EXT = { rekordbox: "xml", cue: "txt", csv: "csv", serato: "crate", traktor: "nml" };
 
 export const api = {
   previewPlaylist: (url) =>
@@ -136,9 +133,6 @@ export const api = {
   retrainNow: () => jsonFetch("/api/learning/retrain", { method: "POST" }),
   rollbackModel: () => jsonFetch("/api/learning/rollback", { method: "POST" }),
   rulesOnly: () => jsonFetch("/api/learning/deactivate", { method: "POST" }),
-  getWeightSuggestion: () => jsonFetch("/api/learning/weight-suggestion"),
-  applyWeightSuggestion: () =>
-    jsonFetch("/api/learning/weight-suggestion/apply", { method: "POST" }),
 
   // Why a judged pair got its star — keys of models.FEEDBACK_REASONS
   // (pairModel.VERDICT_REASONS). 404 when the pair is not rated.
@@ -460,147 +454,6 @@ export const api = {
   // mixdownAudioUrl. It went with the tab (T4.1): one arranger, one export
   // payload shape.
 
-  // ── Mixes (1001tracklists ingestion) ──────────────────────────────────────
-  // A 1001tracklists URL answers { job_id } — a stealth render of a heavy set
-  // is minutes of work and never belonged inside the request. A plain-HTML
-  // tracklist page still answers with the mix itself. `refresh` pays for a
-  // fresh render instead of re-parsing the cached markdown.
-  importMix: (url, refresh = false) =>
-    jsonFetch("/api/mixes/import", {
-      method: "POST",
-      body: JSON.stringify({ url, refresh }),
-    }),
-
-  // The tracklist text, parsed server-side by the same line parser the scrape
-  // path uses. No key, no render — it works when the scrape is walled, which
-  // on 1001tracklists it currently always is. `url` is the set page this came
-  // from: source_url is UNIQUE, so it is what makes a re-paste replace the mix
-  // rather than add a second copy.
-  importMixPaste: (content, url = "") =>
-    jsonFetch("/api/mixes/import-paste", {
-      method: "POST",
-      body: JSON.stringify({ content, url }),
-    }),
-
-  // A capture from the browser bookmarklet. It IS the markdown a scrape would
-  // have returned, so the server runs it through the same parser — and caches it
-  // under `url`, which makes a later URL import succeed with no network call.
-  importMixMarkdown: (markdown, url = "") =>
-    jsonFetch("/api/mixes/import-markdown", {
-      method: "POST",
-      body: JSON.stringify({ markdown, url }),
-    }),
-
-  getMixes: () => jsonFetch("/api/mixes"),
-
-  getMix: (id) => jsonFetch(`/api/mixes/${id}`),
-
-  resolveMixTrack: (trackId, url) =>
-    jsonFetch(`/api/mixes/tracks/${trackId}/resolve`, {
-      method: "POST",
-      body: JSON.stringify({ url }),
-    }),
-
-  // trackIds: optional subset to resolve (omit/empty = every unlinked track).
-  // relink: also re-search tracks a previous auto-link got wrong. Manual,
-  // scraped and already-ingested links are never overwritten.
-  autoResolveMix: (id, platform = "both", trackIds = null, relink = false) =>
-    jsonFetch(`/api/mixes/${id}/auto-resolve`, {
-      method: "POST",
-      body: JSON.stringify({
-        platform,
-        ...(trackIds && trackIds.length ? { track_ids: trackIds } : {}),
-        ...(relink ? { relink: true } : {}),
-      }),
-    }),
-
-  // Ranked search hits for one track, so a wrong auto-link can be fixed by
-  // picking the right one rather than hunting down a URL to paste. Normally
-  // served instantly from what auto-link already fetched; `refresh` forces a
-  // fresh search.
-  mixTrackCandidates: (trackId, platform = "soundcloud", limit = 5, refresh = false) =>
-    jsonFetch(`/api/mixes/tracks/${trackId}/candidates`
-      + `?platform=${encodeURIComponent(platform)}&limit=${limit}`
-      + (refresh ? "&refresh=true" : "")),
-
-  // Clear links, returning tracks to "needs link". Omit trackIds to unlink every
-  // linked track. Already-ingested tracks are skipped server-side.
-  unlinkMixTracks: (id, trackIds = null) =>
-    jsonFetch(`/api/mixes/${id}/unlink`, {
-      method: "POST",
-      body: JSON.stringify(trackIds && trackIds.length ? { track_ids: trackIds } : {}),
-    }),
-
-  confirmMixTrack: (trackId) =>
-    jsonFetch(`/api/mixes/tracks/${trackId}/confirm`, { method: "POST" }),
-
-  // Scrape the track's 1001tracklists detail page for its real SoundCloud/YouTube
-  // URL. On-demand only (one Firecrawl call per click).
-  scrapeMixTrackLink: (trackId) =>
-    jsonFetch(`/api/mixes/tracks/${trackId}/scrape-link`, { method: "POST" }),
-
-  // Answers { job_id, queued }: a 200-track mix is 200 metadata fetches. Poll
-  // the job; its result carries the counts.
-  ingestMix: (id) => jsonFetch(`/api/mixes/${id}/ingest`, { method: "POST" }),
-
-  // Manually add a track (artist/title + optional SC/YT link). No link → the row
-  // is left 'unresolved' for the Auto-link flow. Returns the new track row.
-  addMixTrack: (id, { artist = "", title, link = "" }) =>
-    jsonFetch(`/api/mixes/${id}/tracks`, {
-      method: "POST",
-      body: JSON.stringify({ artist, title, link }),
-    }),
-
-  // Remove a not-yet-ingested track (and its match pairs). Returns full detail.
-  deleteMixTrack: (id, trackId) =>
-    jsonFetch(`/api/mixes/${id}/tracks/${trackId}`, { method: "DELETE" }),
-
-  reorderMixTracks: (id, trackIds) =>
-    jsonFetch(`/api/mixes/${id}/reorder`, {
-      method: "POST",
-      body: JSON.stringify({ track_ids: trackIds }),
-    }),
-
-  // Bulk role + match save from the matching board. `roles` is
-  // [{track_id, role}], `matches` is [{vocal_track_id, inst_track_id|null}].
-  saveMixAssignments: (id, roles, matches) =>
-    jsonFetch(`/api/mixes/${id}/assignments`, {
-      method: "POST",
-      body: JSON.stringify({ roles, matches }),
-    }),
-
-  // Discard manual edits and rebuild the original 'w/'-derived grouping.
-  resetMixMatches: (id) =>
-    jsonFetch(`/api/mixes/${id}/reset-matches`, { method: "POST" }),
-
-  // Link unlinked rows to library songs naming the same record (offline).
-  matchMixToLibrary: (id) =>
-    jsonFetch(`/api/mixes/${id}/match-library`, { method: "POST" }),
-
-  // ── Training data + learned model ─────────────────────────────────────────
-  getDatasets: () => jsonFetch("/api/datasets"),
-
-  buildDataset: ({ name = "bbm", negRatio = 5, seed = 42 } = {}) =>
-    jsonFetch("/api/datasets/build", {
-      method: "POST",
-      body: JSON.stringify({ name, neg_ratio: negRatio, seed }),
-    }),
-
-  getModels: () => jsonFetch("/api/models"),
-
-  deactivateModel: (id) =>
-    jsonFetch(`/api/models/${id}/deactivate`, { method: "POST" }),
-
-  deleteModel: (id) => jsonFetch(`/api/models/${id}`, { method: "DELETE" }),
-
-  trainModel: (datasetId) =>
-    jsonFetch("/api/models/train", {
-      method: "POST",
-      body: JSON.stringify({ dataset_id: datasetId }),
-    }),
-
-  activateModel: (id) => jsonFetch(`/api/models/${id}/activate`, { method: "POST" }),
-
   getScorerStatus: () => jsonFetch("/api/mashups/scorer-status"),
 
   // The Analysis panel (readme §9, C): every attribute with its coverage, and
@@ -615,7 +468,7 @@ export const api = {
   putLibraryView: (view) => jsonFetch("/api/prefs/library-view", {
     method: "PUT", body: JSON.stringify(view),
   }),
-  // The other modes' saved views: Parts filters and sorts, the Tune weights.
+  // The other modes' saved views: Parts filters and sorts.
   getModeViews: () => jsonFetch("/api/prefs/mode-views"),
   putModeView: (mode, view) => jsonFetch(`/api/prefs/mode-views/${mode}`, {
     method: "PUT", body: JSON.stringify(view ?? null),
@@ -786,11 +639,6 @@ export const api = {
   crateExportUrl: (id, format = "urls") =>
     `/api/crates/${id}/export?format=${format}`,
 
-  getDbTables: () => jsonFetch("/api/db/tables"),
-
-  getDbTable: (table, limit = 100, offset = 0) =>
-    jsonFetch(`/api/db/tables/${table}?limit=${limit}&offset=${offset}`),
-
   // The lyric cue of one vocal section; empty text clears it.
   saveSectionLine: (songId, s, text) =>
     jsonFetch(`/api/tracks/${songId}/section-line`, {
@@ -809,12 +657,12 @@ export const api = {
         note,
       }),
     }),
-  exportPairs: (rows, format, name = "pairs", base = "") =>
+  exportPairs: (rows, name = "pairs") =>
     downloadPost("/api/mashups/export", {
-      format, name, base: base || null,
+      format: "csv", name,
       pairs: rows.map((c) => ({
         vocal_song_id: c.vocal_song_id, inst_song_id: c.inst_song_id,
         vocal_section: c.vocal_section_idx ?? null, inst_section: c.inst_section_idx ?? null,
       })),
-    }, `${name}.${EXPORT_EXT[format] || "csv"}`),
+    }, `${name}.csv`),
 };

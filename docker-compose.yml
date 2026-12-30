@@ -13,9 +13,4 @@ services:
       - ./data:/data
     environment:
       MASHUP_PIPELINE_WORKERS: ${MASHUP_PIPELINE_WORKERS:-1}
-      # Secrets come from a .env next to this file (template: .env.example),
-      # which is gitignored and dockerignored. Empty = unset, so a blank entry
-      # never overrides a key saved in the app's Settings.
-      # 1001tracklists imports (Mixes tab) — or paste it when an import asks.
-      FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}
     restart: unless-stopped

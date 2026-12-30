@@ -1,42 +1,30 @@
-"""matcher/features.py — pair-feature vector + training-dataset builder for the
-learned pairwise scorer (Phase 4).
+"""matcher/features.py — the pair-feature vector of the learned scorer.
 
-Two responsibilities, kept in one module so train and serve never drift:
+``pair_features(top, bed, top_sections, bed_sections)`` turns a (vocal-top,
+instrumental-bed) pair into a fixed-order feature dict. The learning loop
+(matcher/learning.py) calls it both to train and to serve — same code, same
+column order (FEATURE_NAMES), so a model trained on these columns reads
+identical inputs when scoring.
 
-  * ``pair_features(top, bed, top_sections, bed_sections)`` turns a (vocal-top,
-    instrumental-bed) pair into a fixed-order feature dict. It is called at SERVE
-    time by matcher.match._score (per candidate pair) and at TRAIN time by
-    build_dataset below — same code, same column order (FEATURE_NAMES), so a model
-    trained on these columns reads identical inputs when scoring.
-
-  * ``build_dataset(...)`` assembles a labelled training set. Positives are the
-    documented ``w/`` mashups (mashup_pairs) whose two tracks are ingested,
-    analysed, and linked with enough confidence (is_trusted_link). Negatives are
-    sampled cross-song vocal×instrumental pairs that were never documented. The
-    matrix is written to DATASETS_DIR and registered in the ``datasets`` table.
+``_documented_pairs`` reads the ``w/`` mashups of DJ mixes a library imported
+before the Mixes screen was removed: those rows stay in the database and stay
+positives for the learning loop.
 
 Only vocal-over-instrumental is modelled — instrumental↔instrumental matching
 stays heuristic (see matcher.match.score_all_pairs).
 """
 from __future__ import annotations
 
-import csv
-import json
 import logging
-import random
-from pathlib import Path
 from typing import Optional
 
 import numpy as np
 
-from config import BPM_MAX_DIFF, DATASETS_DIR
 from database.models import (
-    DB_PATH, FEATURES_SCORING_COLUMNS, get_all_features, get_conn,
-    get_sections, is_trusted_link,
+    is_trusted_link,
 )
 from matcher.match import (
-    LibraryStats, _bpm_min_diff, _full_by_song, _parse_camelot, _with_full_bpm,
-    compute_semitone_shift, compute_stretch_factor, effective_bpm,
+    LibraryStats, _bpm_min_diff, _parse_camelot, compute_semitone_shift, compute_stretch_factor, effective_bpm,
     get_library_stats, sub_scores,
 )
 from analysis.quality import collision_score
@@ -531,7 +519,7 @@ def _assert_contract() -> None:
 _assert_contract()
 
 
-# ── Dataset builder ───────────────────────────────────────────────────────────
+# ── Documented mix pairs ───────────────────────────────────────────────────────────
 
 def _documented_pairs(conn) -> tuple[list[tuple[int, int, int]], set[tuple[int, int]]]:
     """Documented w/ mashups whose two tracks are both ingested.
@@ -576,234 +564,3 @@ def _documented_pairs(conn) -> tuple[list[tuple[int, int, int]], set[tuple[int, 
             seen.add(key)
             positives.append((r["vocal_song_id"], r["inst_song_id"], r["mix_id"]))
     return positives, all_documented
-
-
-def _feedback_pairs(conn) -> tuple[list[tuple], list[tuple]]:
-    """The user's own ✓/✗ verdicts (T2.1) as training rows.
-
-    A pair judged by ear is the highest-signal label in the system: a 'no' is a
-    far better negative than a randomly sampled pair that merely happens to be
-    undocumented, because it is a pair that looked good enough to score well and
-    still failed. Section indices come along so the feature vector describes the
-    moment that was actually auditioned.
-
-    Returns (positives, negatives), each a list of
-    (vocal_song_id, inst_song_id, vocal_section, inst_section).
-    """
-    # A verdict whose sections could not be carried onto a re-cut structure
-    # (sections_stale, models.remap_feedback_sections) still judges the PAIR,
-    # but its indexes may name different music now: drop them, and the builder
-    # picks the section pair as it does for any pair without one.
-    rows = conn.execute(
-        """SELECT vocal_song_id, inst_song_id,
-                  CASE WHEN COALESCE(sections_stale, 0) = 1 THEN NULL
-                       ELSE vocal_section END AS vocal_section,
-                  CASE WHEN COALESCE(sections_stale, 0) = 1 THEN NULL
-                       ELSE inst_section END AS inst_section,
-                  verdict
-           FROM pair_feedback
-           WHERE vocal_song_id IS NOT NULL AND inst_song_id IS NOT NULL""").fetchall()
-    positives: list[tuple] = []
-    negatives: list[tuple] = []
-    for r in rows:
-        if r["vocal_song_id"] == r["inst_song_id"]:
-            continue
-        entry = (r["vocal_song_id"], r["inst_song_id"],
-                 r["vocal_section"], r["inst_section"])
-        if r["verdict"] in ("love", "ok"):
-            positives.append(entry)
-        elif r["verdict"] == "no":
-            negatives.append(entry)
-    return positives, negatives
-
-
-def build_dataset(name: str = "bbm", neg_ratio: int = 5, seed: int = 42,
-                  neg_strategy: str = "bpm_window",
-                  db_path: Path = DB_PATH) -> dict:
-    """Build and register a labelled training dataset from two sources.
-
-    Positives:
-      * documented w/ mashups (mashup_pairs) with both tracks ingested,
-        analysed, and trust-gated — grouped by mix_id;
-      * the user's own 'love'/'ok' verdicts in pair_feedback — grouped as
-        "user".
-    Negatives:
-      * every 'no' verdict in pair_feedback, as hard negatives;
-      * seeded-random vocal×instrumental cross-song pairs that are neither
-        documented nor judged (neg_ratio per positive). 'bpm_window' draws them
-        from BPM-compatible pairs (harder), falling back to fully random when
-        too few exist.
-
-    Where the two sources disagree — a documented mashup the user rejected by
-    ear — the user's verdict wins. The point of the model is to rank *this*
-    user's library to *this* user's taste, and a contradictory pair of labels
-    teaches nothing.
-
-    Writes a CSV (one row per pair, FEATURE_NAMES columns plus label and
-    group) to DATASETS_DIR and inserts a
-    `datasets` row whose config_json carries the per-source counts. Returns the
-    registered dataset dict. Raises ValueError with an actionable message when
-    there are no usable positives yet."""
-    conn = get_conn(db_path)
-    try:
-        cols = FEATURES_SCORING_COLUMNS
-        vocals = get_all_features(stem_type="vocals", columns=cols, db_path=db_path)
-        inst = get_all_features(stem_type="instrumental", columns=cols,
-                                db_path=db_path)
-        full = get_all_features(stem_type="full", columns=cols, db_path=db_path)
-        full_by_song = _full_by_song(full, db_path=db_path)
-
-        vocals = [_with_full_bpm(v, full_by_song) for v in vocals]
-        inst = [_with_full_bpm(i, full_by_song) for i in inst]
-        vocals_by_song = {v["song_id"]: v for v in vocals}
-        inst_by_song = {i["song_id"]: i for i in inst}
-
-        _sections_cache: dict[int, list] = {}
-
-        def sections(song_id: int) -> list:
-            if song_id not in _sections_cache:
-                _sections_cache[song_id] = get_sections(song_id, db_path=db_path)
-            return _sections_cache[song_id]
-
-        def analysed(v: int, i: int) -> bool:
-            return v in vocals_by_song and i in inst_by_song
-
-        doc_positives, doc_all = _documented_pairs(conn)
-        fb_positives, fb_negatives = _feedback_pairs(conn)
-
-        # The user's ear is authoritative: a pair they rejected is never a
-        # positive, however well documented it is elsewhere.
-        rejected = {(v, i) for (v, i, _vs, _is) in fb_negatives}
-        judged = rejected | {(v, i) for (v, i, _vs, _is) in fb_positives}
-
-        # rows: (vocal_song_id, inst_song_id, label, group, v_section, i_section)
-        rows: list[tuple] = []
-        seen_pos: set[tuple[int, int]] = set()
-        for (v, i, mix_id) in doc_positives:
-            if not analysed(v, i) or (v, i) in rejected or (v, i) in seen_pos:
-                continue
-            seen_pos.add((v, i))
-            rows.append((v, i, 1, f"mix:{mix_id}", None, None))
-        n_pos_mixes = len(rows)
-
-        for (v, i, v_sec, i_sec) in fb_positives:
-            if not analysed(v, i) or (v, i) in seen_pos:
-                continue
-            seen_pos.add((v, i))
-            rows.append((v, i, 1, "user", v_sec, i_sec))
-        n_pos_user = len(rows) - n_pos_mixes
-
-        if not rows:
-            raise ValueError(
-                "No trainable mashup pairs yet — import a mix, auto-link its "
-                "tracks (confirm the flagged ones), ingest them, and let the "
-                "pipeline finish analysis, then build the dataset. Judging "
-                "pairs in Discover (f / d) also produces training rows.")
-        n_pos = len(rows)
-
-        # ── Hard negatives: pairs the user rejected by ear ────────────────────
-        seen_neg: set[tuple[int, int]] = set()
-        for (v, i, v_sec, i_sec) in fb_negatives:
-            if not analysed(v, i) or (v, i) in seen_neg or (v, i) in seen_pos:
-                continue
-            seen_neg.add((v, i))
-            rows.append((v, i, 0, "user", v_sec, i_sec))
-        n_neg_user = len(seen_neg)
-
-        rng = random.Random(seed)
-
-        # ── Candidate negative pool ───────────────────────────────────────────
-        # Exclude EVERY documented pair (not just the trusted positives) so a
-        # real mashup is never mislabelled negative, and every pair the user has
-        # already judged — those are in the set explicitly, with a real label.
-        all_cross = [(v["song_id"], i["song_id"]) for v in vocals for i in inst
-                     if v["song_id"] != i["song_id"] and
-                     (v["song_id"], i["song_id"]) not in doc_all and
-                     (v["song_id"], i["song_id"]) not in judged]
-        if neg_strategy == "bpm_window":
-            pool = [(vs, is_) for (vs, is_) in all_cross
-                    if _bpm_min_diff(_num(vocals_by_song[vs].get("bpm")),
-                                     _num(inst_by_song[is_].get("bpm"))) <= BPM_MAX_DIFF]
-            if len(pool) < n_pos:  # too tight — widen to fully random
-                pool = all_cross
-                neg_strategy = "random_fallback"
-        else:
-            pool = all_cross
-
-        want_neg = min(len(pool), neg_ratio * n_pos)
-        sampled = rng.sample(pool, want_neg) if want_neg else []
-
-        # Sampled negatives are spread ROUND-ROBIN across the positive groups
-        # rather than pooled into a group of their own. A random negative is not
-        # tied to any mix, so it cannot leak — but isolating them in one group
-        # means GroupKFold produces folds that are entirely negative and folds
-        # that are entirely positive, none of which can be scored. Spreading
-        # them is what makes every fold trainable.
-        pos_groups = sorted({g for (_v, _i, lbl, g, _vs, _is) in rows if lbl == 1})
-        for n, (v, i) in enumerate(sampled):
-            group = pos_groups[n % len(pos_groups)] if pos_groups else "sampled"
-            rows.append((v, i, 0, group, None, None))
-        n_neg_sampled = len(sampled)
-        n_neg = n_neg_user + n_neg_sampled
-
-        # ── Feature matrix ────────────────────────────────────────────────────
-        X: list[list[float]] = []
-        y: list[int] = []
-        groups: list[str] = []
-        for (vs, is_, label, group, v_sec, i_sec) in rows:
-            feats = pair_features(vocals_by_song[vs], inst_by_song[is_],
-                                  sections(vs), sections(is_),
-                                  top_section_idx=v_sec, bed_section_idx=i_sec)
-            X.append(features_to_row(feats))
-            y.append(label)
-            groups.append(group)
-
-        # ── Persist + register ────────────────────────────────────────────────
-        DATASETS_DIR.mkdir(parents=True, exist_ok=True)
-        row = conn.execute(
-            "SELECT COALESCE(MAX(version), 0) + 1 AS v FROM datasets WHERE name=?",
-            (name,)).fetchone()
-        version = row["v"]
-        # CSV, per T2.5. A dataset is the one artifact a human might want to
-        # open: to check the label balance, to sort by a feature and see what
-        # the model is being told, or to load it in anything that is not this
-        # program. An .npz answers none of those without a Python session.
-        file_path = DATASETS_DIR / f"{name}_v{version}.csv"
-        with open(file_path, "w", newline="", encoding="utf-8") as fh:
-            writer = csv.writer(fh)
-            writer.writerow([*FEATURE_NAMES, "label", "group"])
-            for row, label, group in zip(X, y, groups):
-                writer.writerow([*row, label, group])
-
-        counts = {
-            "n_pos_mixes": n_pos_mixes, "n_pos_user": n_pos_user,
-            "n_neg_user": n_neg_user, "n_neg_sampled": n_neg_sampled,
-            "n_groups": len(set(groups)),
-        }
-        config_json = json.dumps({
-            "neg_ratio": neg_ratio, "seed": seed,
-            "neg_strategy": neg_strategy, "bpm_max_diff": BPM_MAX_DIFF,
-            **counts,
-        })
-        cur = conn.execute(
-            """INSERT INTO datasets
-                   (name, version, n_pos, n_neg, neg_strategy, config_json,
-                    feature_names_json, file_path)
-               VALUES (?,?,?,?,?,?,?,?)""",
-            (name, version, n_pos, n_neg, neg_strategy,
-             config_json, json.dumps(FEATURE_NAMES), str(file_path)))
-        conn.commit()
-        dataset_id = cur.lastrowid
-        log.info("Built dataset %s v%d: %d pos (%d mixes / %d user) / "
-                 "%d neg (%d user / %d sampled, %s) → %s",
-                 name, version, n_pos, n_pos_mixes, n_pos_user,
-                 n_neg, n_neg_user, n_neg_sampled, neg_strategy, file_path)
-        return {
-            "id": dataset_id, "name": name, "version": version,
-            "n_pos": n_pos, "n_neg": n_neg,
-            "neg_strategy": neg_strategy, "file_path": str(file_path),
-            "feature_names": FEATURE_NAMES,
-            **counts,
-        }
-    finally:
-        conn.close()

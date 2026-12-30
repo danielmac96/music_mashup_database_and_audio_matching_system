@@ -171,7 +171,7 @@ def test_the_match_width_is_shared_between_settings_and_the_dock():
     presets = _read("matchPresets.js")
     assert "export const MATCH_PRESETS" in presets and "localStorage" in presets
     assert "loadPresetIdx" in _read("hooks/useFreshness.js")
-    assert "savePresetIdx" in _read("components/TuningPanel.jsx")
+    assert "savePresetIdx" in _read("components/ScorePanel.jsx")
 
 
 def test_a_click_selects_and_the_scope_line_clears():
@@ -214,11 +214,6 @@ def test_auto_advance_is_on_by_default_and_remembered():
     keys = hook[hook.index('if (e.key >= "1" && e.key <= "5" && row)'):]
     assert "rateAndAdvance(row, Number(e.key))" in keys[:200]
     assert "dock.setAutoAdvance" in _read("components/PairDock.jsx")
-
-
-def test_settings_shows_one_learned_scorer_panel():
-    assert "MlPanel" not in _read("components/DatabaseBrowser.jsx")
-    assert _read("App.jsx").count("<MlPanel />") == 1
 
 
 def test_an_edit_refreshes_freshness_at_once():
