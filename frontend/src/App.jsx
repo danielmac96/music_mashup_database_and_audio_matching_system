@@ -12,7 +12,6 @@ import { TrackDetail } from "./components/TrackDetail";
 import { Discovery } from "./components/Discovery";
 import { MixStudio } from "./components/MixStudio";
 import { HelpPanel } from "./components/HelpPanel";
-import { DatabaseBrowser } from "./components/DatabaseBrowser";
 import { TuningPanel } from "./components/TuningPanel";
 import { LearningPanel } from "./components/LearningPanel";
 import { StoragePanel } from "./components/StoragePanel";
@@ -680,15 +679,6 @@ export default function App() {
               <StoragePanel />
             </div>
 
-            <div className="drawer-section">
-              <span className="hint">
-                The database browser is a debugging window, not a step in the
-                workflow — which is why it lives here rather than in the rail.
-              </span>
-            </div>
-            <div className="drawer-body">
-              <DatabaseBrowser />
-            </div>
           </aside>
         </>
       )}

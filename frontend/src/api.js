@@ -18,7 +18,7 @@ async function downloadPost(url, body, fallbackName) {
   a.href = href; a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(href), 5000);
-  return { name, skipped: Number(res.headers.get("X-Skipped-Tracks") || 0) };
+  return { name };
 }
 
 async function jsonFetch(url, options = {}) {
@@ -38,9 +38,6 @@ async function jsonFetch(url, options = {}) {
   }
   return res.json();
 }
-
-// The file each export format downloads as (render/exports.py writes them).
-const EXPORT_EXT = { rekordbox: "xml", cue: "txt", csv: "csv", serato: "crate", traktor: "nml" };
 
 export const api = {
   previewPlaylist: (url) =>
@@ -634,11 +631,6 @@ export const api = {
   crateExportUrl: (id, format = "urls") =>
     `/api/crates/${id}/export?format=${format}`,
 
-  getDbTables: () => jsonFetch("/api/db/tables"),
-
-  getDbTable: (table, limit = 100, offset = 0) =>
-    jsonFetch(`/api/db/tables/${table}?limit=${limit}&offset=${offset}`),
-
   // The lyric cue of one vocal section; empty text clears it.
   saveSectionLine: (songId, s, text) =>
     jsonFetch(`/api/tracks/${songId}/section-line`, {
@@ -657,12 +649,12 @@ export const api = {
         note,
       }),
     }),
-  exportPairs: (rows, format, name = "pairs", base = "") =>
+  exportPairs: (rows, name = "pairs") =>
     downloadPost("/api/mashups/export", {
-      format, name, base: base || null,
+      format: "csv", name,
       pairs: rows.map((c) => ({
         vocal_song_id: c.vocal_song_id, inst_song_id: c.inst_song_id,
         vocal_section: c.vocal_section_idx ?? null, inst_section: c.inst_section_idx ?? null,
       })),
-    }, `${name}.${EXPORT_EXT[format] || "csv"}`),
+    }, `${name}.csv`),
 };

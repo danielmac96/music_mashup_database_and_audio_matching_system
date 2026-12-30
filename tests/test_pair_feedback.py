@@ -151,13 +151,6 @@ def test_candidate_rows_carry_the_shift_and_stretch_the_preview_needs(tmp_path, 
     assert row["stretch_factor"] == pytest.approx(1.0)
 
 
-def test_pair_feedback_is_browsable_in_the_database_tab(tmp_path, monkeypatch):
-    models, _ = _setup(tmp_path, monkeypatch)
-    from api.routes import database as db_route
-    importlib.reload(db_route)
-    assert "pair_feedback" in db_route._TABLES
-
-
 # ── clearing ─────────────────────────────────────────────────────────────────
 
 def test_the_endpoint_round_trips_a_clear(tmp_path, monkeypatch):

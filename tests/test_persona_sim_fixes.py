@@ -179,9 +179,8 @@ def test_pair_notes_round_trip_and_clear(db_path):
     assert models.get_pair_notes(db_path=db_path) == []
 
 
-def test_exports_csv_cue_and_rekordbox():
-    import xml.etree.ElementTree as ET
-    from render.exports import CSV_COLUMNS, cue_sheet, pairs_csv, rekordbox_xml
+def test_export_csv():
+    from render.exports import CSV_COLUMNS, pairs_csv
     items = [
         _item(1, 128, "8A", 30, 45, vocal_title="Vox", vocal_artist="Singer",
               inst_title="Bed", inst_artist="Producer", inst_section_start=60,
@@ -195,28 +194,9 @@ def test_exports_csv_cue_and_rekordbox():
     head, first = csv_text.splitlines()[:2]
     assert head.split(",") == list(CSV_COLUMNS)
     assert "Singer,Vox,chorus,0:30,0:45" in first and ",+2," in first and "opener" in first
-    cue = cue_sheet(items, "Vol 1")
     # 32 bars at 128 BPM = 60 s a pair, back to back.
-    assert "[ 0:00]  1. Singer - Vox" in cue and "[ 1:00]" in cue
-
-    def resolve(sid, stem):
-        return {"path": f"/data/audio/{stem}/{sid}.wav", "title": f"T{sid}",
-                "artist": "A", "bpm": 128.0, "key": "A", "mode": "minor",
-                "duration": 200, "beat_times": [0.1, 0.57, 1.04, 1.51],
-                "beat_phase": 1, "sections": [{"label": "drop", "start_sec": 60}]}
-    out = rekordbox_xml(items, "Vol 1", resolve, base="/Users/me/data/audio",
-                        root="/data/audio")
-    root = ET.fromstring(out["xml"])
-    tracks = root.findall("./COLLECTION/TRACK")
-    assert len(tracks) == 4 and out["skipped"] == 0
-    t0 = tracks[0]
-    assert t0.get("Name") == "T1 (Acapella)" and t0.get("Tonality") == "Am"
-    assert t0.get("Location") == "file://localhost/Users/me/data/audio/vocals/1.wav"
-    assert t0.find("TEMPO").get("Inizio") == "0.570"
-    cues = [m for m in t0.findall("POSITION_MARK") if m.get("Num") == "0"]
-    assert cues and cues[0].get("Start") == "30.000"
-    playlist = root.find("./PLAYLISTS/NODE/NODE")
-    assert playlist.get("Name") == "Vol 1" and playlist.get("Entries") == "4"
+    rows = [dict(zip(CSV_COLUMNS, line.split(","))) for line in csv_text.splitlines()[1:]]
+    assert [r["start"] for r in rows] == ["0:00", "1:00"]
 
 
 def test_the_dock_exports_the_pairs_on_screen(db_path):
@@ -231,9 +211,9 @@ def test_the_dock_exports_the_pairs_on_screen(db_path):
     ex = c.post("/api/mashups/export", json={"format": "csv", "pairs": pairs[:1]})
     assert ex.status_code == 200 and ex.text.count("\n") == 2
     assert "attachment" in ex.headers["content-disposition"]
-    assert c.post("/api/mashups/export", json={"format": "cue", "pairs": pairs}).status_code == 200
-    rb = c.post("/api/mashups/export", json={"format": "rekordbox", "pairs": pairs})
-    assert rb.status_code == 200 and rb.headers["x-skipped-tracks"] == "4", "no audio on disk"
+    for gone in ("cue", "rekordbox", "serato", "traktor"):
+        assert c.post("/api/mashups/export",
+                      json={"format": gone, "pairs": pairs}).status_code == 400
 
 
 def test_append_next_survives_the_sets_removal():

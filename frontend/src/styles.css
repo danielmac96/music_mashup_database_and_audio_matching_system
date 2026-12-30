@@ -603,26 +603,6 @@ input, select { font-family: inherit; }
 /* ========================================================================== *
  * DATABASE
  * ========================================================================== */
-.db-tabs {
-  display: flex; gap: 3px; background: var(--zebra); border: 1px solid var(--line);
-  border-radius: var(--r-card); padding: 3px; margin-bottom: 14px; width: fit-content; flex-wrap: wrap;
-}
-.db-tabs button {
-  cursor: pointer; font-family: var(--font-mono); padding: 6px 13px; border-radius: var(--r-ctl);
-  font-size: 12px; border: none; background: transparent; color: var(--muted);
-}
-.db-tabs button.active { background: var(--raised); border: 1px solid var(--line-2); color: var(--fg); }
-.db-grid-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); overflow: auto; }
-.db-grid { display: grid; font-family: var(--font-mono); font-size: 11px; min-width: max-content; }
-.db-grid .col { padding: 9px 11px; background: var(--bg-sunk); color: var(--muted); border-bottom: 1px solid var(--line); position: sticky; top: 0; }
-.db-grid .cell { padding: 9px 11px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.db-foot { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 12px; color: var(--muted); }
-.db-foot .mono { font-family: var(--font-mono); }
-.db-page-btn {
-  cursor: pointer; background: var(--bg-sunk); border: 1px solid var(--line-2); color: var(--fg-2);
-  border-radius: var(--r-ctl); padding: 6px 12px; font-size: 12px;
-}
-.db-page-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* ── Toast: one pattern, bottom-centre, an optional single action ──────── */
 .toast {

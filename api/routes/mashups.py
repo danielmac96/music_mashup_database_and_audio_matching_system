@@ -927,16 +927,14 @@ class PairExportBody(BaseModel):
     pairs: List[PairKey]
     format: str = "csv"
     name: str = "pairs"
-    base: Optional[str] = None
 
 
 @router.post("/export")
 def export_pairs(body: PairExportBody):
-    """The pairs the dock (or ★ Keepers) is showing, as CSV / cue sheet /
-    rekordbox XML / Serato crate / Traktor NML (render/exports.py)."""
-    if body.format not in ("csv", "cue", "rekordbox", "serato", "traktor"):
-        raise HTTPException(status_code=400,
-                            detail="format must be csv, cue, rekordbox, serato or traktor")
+    """The pairs the dock (or ★ Keepers) is showing, as CSV
+    (render/exports.py)."""
+    if body.format != "csv":
+        raise HTTPException(status_code=400, detail="format must be csv")
     from database.models import candidate_for_pair, get_pair_notes
     notes = {(n["vocal_song_id"], n["inst_song_id"], n["vocal_section"],
               n["inst_section"]): n["note"] for n in get_pair_notes()}
@@ -950,39 +948,16 @@ def export_pairs(body: PairExportBody):
             items.append(row)
     if not items:
         raise HTTPException(status_code=404, detail="none of those pairs are scored")
-    return export_response(items, body.format, body.name, body.base)
+    return export_response(items, body.name)
 
 
 _UNSAFE = re.compile(r"[^A-Za-z0-9 _.-]+")
 
 
-def export_response(items: list, format: str, name: str, base: Optional[str] = None):
-    """One pair list as a downloadable file in `format`."""
-    import config
-    from fastapi.responses import PlainTextResponse, Response
-    from render.exports import (cue_sheet, library_resolver, pairs_csv, rekordbox_xml,
-                                serato_crate, traktor_nml)
+def export_response(items: list, name: str):
+    """One pair list as a downloadable CSV."""
+    from fastapi.responses import PlainTextResponse
+    from render.exports import pairs_csv
     stem = _UNSAFE.sub("_", name).strip("_ ") or "pairs"
-
-    def attach(body: str, ext: str, media: str, extra: Optional[dict] = None):
-        headers = {"Content-Disposition": f'attachment; filename="{stem}.{ext}"'}
-        headers.update(extra or {})
-        return PlainTextResponse(body, media_type=media, headers=headers)
-
-    if format == "csv":
-        return attach(pairs_csv(items), "csv", "text/csv")
-    if format == "cue":
-        return attach(cue_sheet(items, name), "txt", "text/plain")
-    if format == "serato":
-        out = serato_crate(items, library_resolver(), base=base, root=str(config.AUDIO_DIR))
-        return Response(out["data"], media_type="application/octet-stream", headers={
-            "Content-Disposition": f'attachment; filename="{stem}.crate"',
-            "X-Skipped-Tracks": str(out["skipped"])})
-    if format == "traktor":
-        out = traktor_nml(items, name, library_resolver(), base=base, root=str(config.AUDIO_DIR))
-        return attach(out["xml"], "nml", "application/xml",
-                      {"X-Skipped-Tracks": str(out["skipped"])})
-    out = rekordbox_xml(items, name, library_resolver(), base=base,
-                        root=str(config.AUDIO_DIR))
-    return attach(out["xml"], "xml", "application/xml",
-                  {"X-Skipped-Tracks": str(out["skipped"])})
+    return PlainTextResponse(pairs_csv(items), media_type="text/csv", headers={
+        "Content-Disposition": f'attachment; filename="{stem}.csv"'})

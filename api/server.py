@@ -21,7 +21,6 @@ from database.models import init_db  # noqa: E402
 
 from api.routes import analysis as analysis_routes  # noqa: E402
 from api.routes import crates as crate_routes  # noqa: E402
-from api.routes import database as database_routes  # noqa: E402
 from api.routes import discovery as discovery_routes  # noqa: E402
 from api.routes import events as event_routes  # noqa: E402
 from api.routes import jobs as jobs_routes  # noqa: E402
@@ -75,7 +74,6 @@ app.include_router(track_routes.router, prefix="/api/tracks", tags=["tracks"])
 app.include_router(jobs_routes.router, prefix="/api/jobs", tags=["jobs"])
 app.include_router(analysis_routes.router, prefix="/api/analysis", tags=["analysis"])
 app.include_router(mashup_routes.router, prefix="/api/mashups", tags=["mashups"])
-app.include_router(database_routes.router, prefix="/api/db", tags=["database"])
 app.include_router(settings_routes.router, prefix="/api/settings", tags=["settings"])
 app.include_router(learning_routes.router, prefix="/api/learning", tags=["learning"])
 app.include_router(studio_routes.router, prefix="/api/studio", tags=["studio"])
