@@ -65,20 +65,17 @@ export const EFFORT_TONE = { Free: "free", Light: "light", Heavy: "heavy" };
 // first saturates (bar-profile cosine over 4/4 dance records has stdev .003)
 // and the second correlates .88 with label, so weighting both counts one
 // signal twice — which is why neither gets a bar.
-// `name` is what the bars and the sort tabs print — plain words, because 31 of
+// `name` is what the bars print — plain words, because 31 of
 // 100 simulated users could not read LBL/DUR/VOI/PHR. `label` (the
 // abbreviation) and `what` stay as the hover text.
-// `order` is the value GET /api/mashups accepts to rank by this one term —
-// database.models.SECTION_TERM_ORDERS. The dock's sort buttons are built from
-// this list, so a button and the bar it corresponds to cannot drift apart.
 export const SCORE_TERMS = [
-  { key: "score_label", label: "LBL", name: "Section", order: "label", color: "var(--accent)",
+  { key: "score_label", label: "LBL", name: "Section", color: "var(--accent)",
     what: "label — chorus over drop ranks above verse over breakdown" },
-  { key: "score_duration", label: "DUR", name: "Length", order: "duration", color: "var(--link)",
+  { key: "score_duration", label: "DUR", name: "Length", color: "var(--link)",
     what: "duration — the bed section covers the vocal section in bars, looping allowed" },
-  { key: "score_voice", label: "VOI", name: "Vocal", order: "voice", color: "var(--run)",
+  { key: "score_voice", label: "VOI", name: "Vocal", color: "var(--run)",
     what: "voice — how much real singing the vocal section carries" },
-  { key: "score_phrase", label: "PHR", name: "Phrase", order: "phrase", color: "var(--warn)",
+  { key: "score_phrase", label: "PHR", name: "Phrase", color: "var(--warn)",
     what: "phrase — equal phrase lengths best, clean multiples high" },
 ];
 

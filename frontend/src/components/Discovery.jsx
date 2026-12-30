@@ -3,7 +3,6 @@ import { SoundCloudBrowser } from "./SoundCloudBrowser";
 import { Suggestions } from "./Suggestions";
 import { ShortlistDock } from "./ShortlistDock";
 import { ScreenHeader } from "../shell/ScreenHeader";
-import { KeyChip } from "./KeyChip";
 import { useShortlist } from "../hooks/useShortlist";
 import { api } from "../api";
 import { toast } from "../toast";
@@ -18,13 +17,11 @@ import { toast } from "../toast";
 const MODES = [
   ["tracks", "Find tracks"],
   ["suggest", "Suggestions"],
-  ["gaps", "Library gaps"],
 ];
 
 const HINTS = {
   tracks: "Search SoundCloud, shortlist, then import the lot.",
-  suggest: "More like the records you already have — tracks, artists and sets.",
-  gaps: "Vocals the matcher found few beds for, and beds with few vocals — where digging pays.",
+  suggest: "More like the records you already have, or what your library is short of.",
 };
 
 const MODE_KEY = "mashup.discovery.mode.v1";
@@ -35,6 +32,7 @@ const MODE_KEY = "mashup.discovery.mode.v1";
 function loadMode() {
   try {
     const saved = localStorage.getItem(MODE_KEY);
+    if (saved === "gaps") return "suggest";      // its own tab until it moved
     return MODES.some(([id]) => id === saved) ? saved : "tracks";
   } catch {
     return "tracks";
@@ -148,13 +146,6 @@ export function Discovery({ player, onStatus, onOpenLibrary, onRailSlot,
               crateRefresh={crateRefresh} importNonce={importNonce} />
           )}
 
-          {mode === "gaps" && (
-            <GapsPane onSearch={(q, role) => {
-              setNav({ kind: "search", q, role, at: Date.now() });
-              switchMode("tracks");
-            }} />
-          )}
-
           {suggestMounted && (
             <div className="disc-pane" hidden={mode !== "suggest"}>
               <Suggestions
@@ -163,6 +154,10 @@ export function Discovery({ player, onStatus, onOpenLibrary, onRailSlot,
                 crateRefresh={crateRefresh}
                 onStatus={suggestStatus}
                 onOpenLibrary={onOpenLibrary}
+                onSearch={(q, role) => {
+                  setNav({ kind: "search", q, role, at: Date.now() });
+                  switchMode("tracks");
+                }}
                 onNavigate={(target) => {
                   if (!target?.id) return;
                   setNav(target);
@@ -183,80 +178,5 @@ export function Discovery({ player, onStatus, onOpenLibrary, onRailSlot,
           groupOn={groupOn} onGroupOn={setGroupOn} />
       </div>
     </>
-  );
-}
-
-
-// Where digging pays: groups of vocals the matcher found few beds for (and
-// beds with few vocals), by tempo band and key, each with the search that
-// would fill it.
-function GapsPane({ onSearch }) {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState(null);
-  const [max, setMax] = useState(2);
-  useEffect(() => {
-    setData(null);
-    setError(null);
-    api.discoveryGaps(max).then(setData).catch((e) => setError(e.message));
-  }, [max]);
-  const need = (g) => (g.need === "bed"
-    ? { word: "beds", role: "instrumental", what: "vocal", tone: "vox" }
-    : { word: "vocals", role: "acapella", what: "bed", tone: "bed" });
-  return (
-    <main className="disc-main">
-      <div className="disc-bar">
-        <span className="muted small">A gap is a track with at most</span>
-        <div className="d-seg" role="group" aria-label="Partners at most">
-          {[2, 5, 10].map((n) => (
-            <button key={n} className={max === n ? "on" : ""} aria-pressed={max === n}
-              onClick={() => setMax(n)}>{n}</button>
-          ))}
-        </div>
-        <span className="muted small">scored partners on the other side.</span>
-      </div>
-      <div className="disc-list gaps">
-        {error && <div className="error-text">{error}</div>}
-        {!data && !error && <div className="disc-empty muted">Reading the library…</div>}
-        {data && !data.groups.length && (
-          <div className="disc-empty">
-            <b>No gaps.</b>
-            <span className="muted">Every analysed vocal has more than {data.max_partners} scored
-              beds and every bed more than {data.max_partners} vocals.</span>
-          </div>
-        )}
-        {data?.groups.map((g) => {
-          const n = need(g);
-          return (
-            <section key={`${g.need}${g.bpm_lo}`} className={`gap-card ${n.tone}`}>
-              <div className="gap-head">
-                <span className={`gap-need mono ${n.tone}`}>NEEDS {n.word.toUpperCase()}</span>
-                <b className="mono">{g.bpm_lo}–{g.bpm_hi} BPM</b>
-                <span className="gap-keys">
-                  {g.keys.map((k) => <KeyChip key={k} camelot={k} />)}
-                </span>
-                <span className="muted small">
-                  {g.count} {n.what}{g.count === 1 ? "" : "s"} with ≤{data.max_partners} partners
-                </span>
-                <span className="grow" />
-                <button className="ui-btn gap-search" onClick={() => onSearch(g.query, n.role)}
-                  title={`Search SoundCloud for “${g.query}”`}>
-                  ⌕ {g.query}
-                </button>
-              </div>
-              <div className="gap-tracks">
-                {g.tracks.slice(0, 8).map((t) => (
-                  <span key={t.song_id} className="gap-track" title={`${t.partners} scored partner(s)`}>
-                    <span className="t">{t.title}</span>
-                    <span className="muted"> · {t.artist}</span>
-                    <span className="mono muted"> · {Math.round(t.bpm)} {t.camelot || ""}</span>
-                  </span>
-                ))}
-                {g.tracks.length > 8 && <span className="muted small">+{g.tracks.length - 8} more</span>}
-              </div>
-            </section>
-          );
-        })}
-      </div>
-    </main>
   );
 }

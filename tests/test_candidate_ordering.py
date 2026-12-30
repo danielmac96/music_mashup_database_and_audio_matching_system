@@ -137,13 +137,8 @@ def test_the_sort_buttons_are_built_from_the_bars(tmp_path):
            ).read_text(encoding="utf-8")
     terms = src[src.index("export const SCORE_TERMS"):]
     terms = terms[:terms.index("];")]
-    for order, col in SECTION_TERM_ORDERS.items():
-        assert f'order: "{order}"' in terms, order
+    for col in SECTION_TERM_ORDERS.values():
         assert f'key: "{col}"' in terms, col
-
-    hook = (ROOT / "frontend" / "src" / "hooks" / "usePairDock.js"
-            ).read_text(encoding="utf-8")
-    assert "SCORE_TERMS.map" in hook, "ORDERS should be derived, not retyped"
 
 
 def test_a_scoped_list_puts_vocal_pairs_before_instrumental_ones(db_path):

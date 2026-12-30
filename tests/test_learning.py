@@ -437,7 +437,12 @@ def test_the_learning_readout_is_wired():
         assert call in panel, call
     for field in ("st.alpha", "st.last_train", "st.labels", "st.history", "auc_strong"):
         assert field in panel, field
-    assert "LearningPanel" in _src("App.jsx")
+    app = _src("App.jsx")
+    drawer = app[app.index('className="settings-drawer"'):app.index("{paletteOpen && (")]
+    # The drawer is these four; what the machine can run is on the Queue.
+    for part in ("<ScorePanel", "<BulkReprocess", "<LearningPanel", "<StoragePanel"):
+        assert part in drawer, part
+    assert "AnalyzerStatus" not in drawer and "analyzer={<AnalyzerStatus" in app
     api = _src("api.js")
     for path in ("/api/learning", "/api/learning/retrain", "/api/learning/rollback",
                  "/api/learning/deactivate"):
