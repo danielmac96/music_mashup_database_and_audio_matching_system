@@ -648,29 +648,19 @@ export default function App() {
                 title="Close (esc)">✕</button>
             </div>
 
-            {/* Renders nothing (heading included) when no track needs it. */}
-            <BulkReprocess onQueued={() => library.refresh()} />
-
-            <div className="drawer-section">
-              <h3>What can run here</h3>
-              <span className="hint">Whether Essentia and allin1 import, the genre and
-                mood models, and the feature cache (also on the Queue).</span>
-            </div>
-            <div className="drawer-body">
-              <AnalyzerStatus status={analyzer.status} error={analyzer.error} />
-            </div>
-
             <div className="drawer-body">
               <ScorePanel />
             </div>
 
+            {/* Renders nothing (heading included) when no track needs it. */}
+            <BulkReprocess onQueued={() => library.refresh()} />
+
             <div className="drawer-section">
               <h3>Learning</h3>
               <span className="hint">
-                Your verdicts (1–5 on the dock) and what you do with a pair
-                train a model that re-ranks the pairs the rules kept. It retrains
-                on its own and is only used when it beats the rules on pairs it
-                has not seen.
+                Your 1–5 ratings and what you do with a pair teach the ranking.
+                It retrains on its own, and only keeps a change that beats the
+                one before.
               </span>
             </div>
             <div className="drawer-body">
@@ -680,8 +670,7 @@ export default function App() {
             <div className="drawer-section">
               <h3>Storage</h3>
               <span className="hint">
-                What the library keeps on disk, per kind and per track, and
-                what pruning allin1's analysis stems would free.
+                What your library takes up on disk, and how to free some.
               </span>
             </div>
             <div className="drawer-body">

@@ -5,7 +5,8 @@ SoundCloud (or YouTube) link and every track is downloaded, split into stems,
 analysed and cut into sections on its own. The app then ranks which **vocal
 section** of one record sits best over which **bed section** of another, lets
 you judge the pairs by ear in seconds, and builds the winners in a multi-track
-Studio or an FL Studio session.
+Studio. (Writing mashups to files — WAV, FL Studio, CSV — is switched off for
+now, §3 Studio.)
 
 **This file is the single source of documentation.** `CLAUDE.md` only imports
 it. When behaviour changes, update the relevant section here in place; history
@@ -167,8 +168,8 @@ vocal × bed section pair at once — the only run that also writes
  3. SCORE     Score library → every vocal section × bed section → mashup_candidates
  4. JUDGE     pair dock: loop the moment, rate 1–5, tag why, note, hide
               Parts: any vocal section × any bed section, scored live
- 5. BUILD     Studio: conformed lanes → WAV mixdown or FL Studio session
- 6. KEEP      ★ Keepers (rated 4–5) → Export ▾: CSV or FL Studio sessions
+ 5. BUILD     Studio: conformed lanes, shaped and rated by ear
+ 6. KEEP      ★ Keepers (rated 4–5)
  7. LEARN     your verdicts (strong) + what you do with a pair (pair events, weak)
               → a ranker, retrained on its own, blended into the rule's score by
               how many verdicts it has seen (§5.8)
@@ -244,7 +245,7 @@ crates, the pipeline readout, and labelled utilities (**⌘ Search** ⌘K,
 its tooltip). One **player bar** is shared by every screen. Segments, Analysis,
 Mixes and Sets are no longer tabs: Segments is the Library's **Parts** mode,
 Analysis is the Library's **Columns & attributes** sheet and the analyser
-status in the Queue and Settings. Mixes was removed (songs imported from a mix
+status in the Queue. Mixes was removed (songs imported from a mix
 stay in the Library, and the stored mix rows stay in the database), and so
 were Sets (their rows were backed up to
 `<data_dir>/exports/sets_backup_<UTC>.json` by migration 11, and the UI said
@@ -269,7 +270,7 @@ In Key wheel's 12 hues, lightened for the dark ground (`theme.camelotColor`).
 
 **Text is never cut off.** Labels, pills, card lines and menu items wrap or
 grow; the one sanctioned clip is a Library name at a narrow column, which
-shows in full on hover and keyboard focus. `tests/ui/ui_check.cjs` walks 11
+shows in full on hover and keyboard focus. `tests/ui/ui_check.cjs` walks 13
 screens at 1280×800 and 1920×1080 and lists any other clipped text
 (`tests/test_ui_overflow.py`; its `EXEMPT` list names each fallback).
 
@@ -330,27 +331,28 @@ what the numbers cannot promise), measured harmony, bass clash, effort, the
 - **? Exploring**: with a model active, one slot in eight (`explore_every`)
   is a pair the rules rate at least as highly as the page's lowest row and
   your model is least sure about — marked, and inserted beside the ranked
-  rows, never in place of one. Rating it teaches the model the most. **⤓ Drop-ins**
-  narrows the whole library to Drop-in pairs (§5.7); *Sort: Drop-ins* lists
-  them first.
+  rows, never in place of one. Rating it teaches the model the most.
+- **Sort** has two orders: *Easy first* and *Drop-ins first*. **⤓ Drop-ins**
+  narrows the whole library to Drop-in pairs (§5.7).
 
 - Keys: `↑↓` move · `←→` step pairings · space loop · `1–5` rate and move on ·
   `⏎` expand · double-click Studio · `V`/`B` solo · `h` hide ·
   `q w e r t y u` tag **why** (for 8 s after a rating). Rating the star you already set clears the judgement.
 - **Tier chips** (Strong / Good / Maybe / Long-shot) come from the API's
-  `confidence_tier`. **Filters** has two halves that never mix: *Loaded pairs*
-  narrows what is fetched; *Library-wide* goes to SQL.
+  `confidence_tier` and narrow what is fetched. **Filters** are six, all in SQL
+  across the whole library: effort, genre, tempo, energy, rated and the key the
+  pair lands in. The list route (`GET /api/mashups`) still answers more orders
+  and filters than the dock offers.
 - The search finds pairs by title or artist; **`A + B`** finds the pairs of
   exactly those two songs, and offers **Score A + B anyway** when the gates
   kept them apart. Pair words in it (`dropin 8A~ strong free loved
-  124-128`) are previewed and pinned on ⏎ as removable filters.
+  124-128`, the vocal's tempo) are previewed and pinned on ⏎ as removable filters.
 - **Why this pair**: a thin bar on every card — the match terms, the section
   fit, the vacated slot, the learned model's adjustment (`score_total −
   score_rule`) and the effort discount; the numbers are its tooltip.
 - A strip under the header says when pairs are stale (`↻ Re-score · N
   changed`). **★ Keepers** (here or on the rail) lists everything you rated
-  4–5 — collecting pairs is rating them. **Export ▾** writes the top N as a
-  CSV or FL sessions.
+  4–5 — collecting pairs is rating them.
 
 ### Library → Parts (what Segments was)
 
@@ -380,7 +382,7 @@ track as a **timeline** of its six stages with a one-sentence summary and an
 ETA. Selecting a row opens the inspector: each stage's state and time, the
 full traceback of a failure, **⟳ Retry from {stage}**. Under the header, the
 **analyser status**: whether Essentia and allin1 can run here, the genre and
-mood models, the cache, analysed stems and embeddings (also in Settings); and
+mood models, the cache, analysed stems and embeddings; and
 the **compute line**: the core budget and what each stage takes from it
 (Demucs, allin1, analysis a worker, scoring), how much is in use, any
 threads warning, and how many allin1 runs were skipped — no usable stem, or
@@ -415,20 +417,21 @@ hang it off another of its phrases. Click a bar to audition from there. With
 the panel focused: space plays the bed and the conformed vocal on the one
 player, `V`/`B` solo, `O` swaps in the bed's original vocal (A/B against the
 original song), `←→` step partners, `1–5` rate (a normal judgement of the four
-ids), `⏎` **Open in Studio** — and **⤓ FL export** — at exactly this placement.
+ids), `⏎` **Open in Studio** at exactly this placement.
 
 ### Discover
 
-Search SoundCloud (tracks, sets, artists), browse an artist, find related
-tracks, and see **library gaps** (vocals with few beds and vice versa, each
-with the search that would fill it). Every result row says what the upload
+Search SoundCloud (tracks, sets, artists), browse an artist and find related
+tracks. Every result row says what the upload
 prints about itself (tempo, key, VOX/BED) and **◎ fills N gaps** — how many of
 those lonely library tracks it could partner (§5.10); nothing outside the
 library is analysed, so no measured BPM or key is ever shown. Everything
 ticked lands in one **shortlist** column until you **Import** it (the column
 sums the gaps it fills) or save it as a **crate** (a reorderable shortlist
 that can export URLs / JSON / M3U). **Suggestions** seeds from your library, a
-crate or a link (Reciprocal Rank Fusion, §5.10); **◎ Shortlist the N that fill
+crate or a link (Reciprocal Rank Fusion, §5.10), and its **Library gaps** lists
+the vocals with two beds or fewer and the beds with two vocals or fewer, each
+group with the search that would fill it; **◎ Shortlist the N that fill
 gaps**, then **Import**, is two clicks from suggestions to the pipeline.
 The app reads SoundCloud anonymously and never logs in or writes to it.
 
@@ -464,22 +467,28 @@ open takes the timeline**; if the one before it was edited it goes to
 back to it** on the message. **Next pair** and **Append next** follow the list
 the pair came from: Find a match's suggestions, or the dock. Each lane has tempo,
 pitch, offset, gain, a three-band EQ, a duck under the vocal, fades and cuts,
-with grey ticks at the suggestion. **Render ▾** exports a WAV mastered to −14
-LUFS / −1 dBTP, stems per lane, or an **FL Studio session**.
+with grey ticks at the suggestion.
+
+**Exports are switched off for now** (the owner, 2026-12-30): Studio's
+**Render ▾** (WAV, stems per lane, FL Studio session), the dock's **Export ▾**
+(CSV, FL sessions) and the overlay's **⤓ FL export** are hidden by one switch,
+`EXPORTS_ON` in `frontend/src/features.js`. The routes, renderers and their
+tests stay (§5.11), so setting it to `true` and rebuilding brings them back as
+they were. A crate's own URL / JSON lists are not a mashup export and stay.
 
 ### ⚙ Settings drawer
 
-**What can run here** (the analyser status), **↻ Score library** (with a
-Tight / Balanced / Wide match width), **restore
-hidden**, **Bulk reprocess** (re-analyse, re-separate, allin1 or re-download
-only what needs it — counts come from `bulk_worker.staleness`), **⟳ Refresh
-metadata** (re-fetch genre/year/plays for rows whose import was throttled —
-`songs.metadata_partial`), **Learning** (verdicts and pair events collected, the model's share α of
-every score, the active model and its held-out AUC against the rules', the
-last retrain and why, an AUC trend, the terms that agree with your ears;
-⟳ Retrain now, ↶ Roll back, Rules only), **Storage** (what the library keeps
-on disk per kind and per track; the **keep drums, bass and other after
-allin1** switch with what it would free, and **⌫ Free … now** for the tracks
+Four parts. **↻ Score library** (with a Tight / Balanced / Wide match width and
+**restore hidden**). **Bulk reprocess** (re-analyse, re-separate, allin1,
+re-download, or **⟳ Refresh metadata** for rows whose import was throttled —
+`songs.metadata_partial`), shown only when a track needs it; counts come from
+`bulk_worker.staleness`. **Learning**: the ratings and actions collected, the
+model's share α of every score and when it next retrains; *Details and roll
+back* holds the active model and its held-out AUC against the rules', the last
+retrain and why, an AUC trend, the terms that agree with your ears, and
+⟳ Retrain now, ↶ Roll back, Rules only. **Storage**: the total, *By kind* (on
+disk per kind and per track), the **keep drums, bass and other after allin1**
+switch with what it would free, and **⌫ Free … now** for the tracks
 already refined). Rating stays one keypress (`1–5`). The scoring weights and
 gates have no sliders: they are settings (§4), and what was saved from the old
 tuning panel stays in force.
@@ -1158,6 +1167,9 @@ partner. Never a tempo or key nobody printed.
 
 ### 5.11 Rendering and export
 
+Nothing in the app calls this while `EXPORTS_ON` is off (§3 Studio); the code
+and its tests are kept.
+
 - `render/dsp.py`: stretch and shift with **Rubber Band** (ffmpeg's filter)
   when available, else librosa's phase vocoder; fades, Butterworth filters and
   a three-band EQ by the Web Audio formulas.
@@ -1271,9 +1283,9 @@ What you *do* with a pair says something a star does not, so it is logged:
 | `skip` | the same, under 3 s | seconds |
 | `expand` | a dock card is opened | — |
 | `open_studio` | a pair is sent to Studio | — |
-| `render` | a WAV is bounced (Studio) | — |
-| `fl_export` | an FL session is exported (Studio; the dock's batch, one per pair) | — |
-| `export` | the dock's Export ▾ writes a pair list, one per pair | — |
+| `render` | a WAV is bounced (Studio); not written while exports are off (§3) | — |
+| `fl_export` | an FL session is exported (Studio; the dock's batch, one per pair); as above | — |
+| `export` | the dock's Export ▾ writes a pair list, one per pair; as above | — |
 | `hide` | a pair is hidden | — |
 | `compare` | no longer written (Compare was removed); old rows keep it | — |
 | `rate` | a star is set or taken back | stars, 0 = cleared |
@@ -1297,8 +1309,8 @@ Contexts: `dock`, `track_detail`, `studio`, `parts` (Library → Parts),
   five, `value_sum`, first and last time) and deleted, in one transaction that
   refuses to delete if the summary did not grow by exactly that many rows.
   `scorer_version` and the exact rank do not survive the fold.
-- The dock's FL batch logs the loaded top
-  N — the server picks the same N from the same query.
+- The dock's FL batch exports, and logs, exactly the top N cards on screen: it
+  sends the pairs, not the filters.
 
 ---
 
@@ -1323,7 +1335,7 @@ Contexts: `dock`, `track_detail`, `studio`, `parts` (Library → Parts),
 | `analysis/` | `essentia_groups.py` (the analyser), `ml_models.py` (EffNet heads), `project.py` (payloads → `features`), `allin1_runner.py`, `structure.py` (the cut and per-section measurements), `phrases.py`, `hooks.py`, `quality.py`, `vocals.py`, `analyze.py` (shared tempo/key helpers), `decode.py`, `frames.py`, `registry.py` + `cache.py` (feature groups), `timeseries.py` (sidecars), `attributes.py`, `compare.py`, `threads.py` |
 | `matcher/` | `match.py`, `sections.py`, `section_score.py`, `patterns.py`, `harmony.py`, `alignment.py`, `phrase_align.py`, `effort.py`, `recipe.py`, `plan.py`, `compat.py`, `dedup.py`, `features.py`, `model_scorer.py`, `learning.py` (labels, ranker, blend, shadow gate, tick), `term_report.py`, `segment_match.py`, `overlay.py` (the ghost-slot overlay: every landing of a placement, priced) |
 | `render/` | `dsp.py`, `master.py`, `mixdown.py`, `session.py`, `exports.py` |
-| `frontend/src/` | `App.jsx`; `shell/` (`Sidebar` — the rail and `RETIRED_ROUTES`); `components/` (screens; `parts/` — the Library's Parts mode and its dock; `segments/` — the parts table and its filters; `AnalysisPanels.jsx` — the attribute picker, the analyser status; `pairs/pairModel.js`; `ui/primitives.jsx`); `hooks/`; `engine/` (`MashupEngine`, decode, grid); `api.js`, `events.js` (the pair-event buffer), `why.js` (the Why bar), `theme.js`, `attributes.js`; `public/soundtouch-processor.js` |
+| `frontend/src/` | `App.jsx`; `shell/` (`Sidebar` — the rail and `RETIRED_ROUTES`); `components/` (screens; `parts/` — the Library's Parts mode and its dock; `segments/` — the parts table and its filters; `AnalysisPanels.jsx` — the attribute picker, the analyser status; `pairs/pairModel.js`; `ui/primitives.jsx`); `hooks/`; `engine/` (`MashupEngine`, decode, grid); `api.js`, `events.js` (the pair-event buffer), `features.js` (what is switched off: exports), `why.js` (the Why bar), `theme.js`, `attributes.js`; `public/soundtouch-processor.js` |
 | `scripts/` | `bench_one_pass.py` (one pass over a folder, per stage, and the once-per-track check), `bench_allin1_models.py` (ensemble vs a fold), `bench_demucs_device.py` (stem separation on the GPU against the CPU, on one song), `db_report.py` (what the database holds, read-only), `ingest_urls.py` (a library from a list of links), `fetch_essentia_models.py`, `synth_library.py` (a seeded synthetic library with planted drop-in pairs, no audio), `bench_scale.py` (scoring, listing and API cost at 2k / 5k / 10k tracks), `sim_learning.py` (a synthetic listener judging through the dock while the learning loop retrains: NDCG@10 against the rules), `bench_overlay.py` (the overlay's payload cached and uncached, and planted phrase starts against the originals), `sim_import.py` (a batch import replayed on measured stage times: time to the first Drop-in pair, arrival order against partner-aware), `timing_gate_share.py` (the share of section pairings passing the timing gate at 25 / 40 / 60 ms, and stored phrase starts against hand marks; read-only), `storage_report.py` (disk per kind and per track, measured, and projected to another size), `dedup_report.py` (how the EffNet duplicate check splits a library; read-only) |
 | `tests/` | pytest suite, including frontend contract tests that read the JSX/CSS; `essentia_fake.py`; `ui/` — Playwright scripts run under Node: `ui_check.cjs` (no truncated text, and the screenshots), `library_perf.cjs` (first rows, filter, sort, scroll), `overlay_perf.cjs` (the overlay's draw time while dragging, and space-to-sound) |
 
@@ -1647,6 +1659,11 @@ Contexts: `dock`, `track_detail`, `studio`, `parts` (Library → Parts),
   lane control goes in `LANE_KEYS`, the engine's `setVoice`/`updateVoiceParams`,
   the mixdown clip and `render/session.LANE_KEYS` together, or snapshots, undo,
   the WAV or the FL folder silently drop it.
+- **Exports are hidden, not removed** (`features.js` `EXPORTS_ON`): every
+  button that writes a mashup to a file sits behind it, and the export events
+  stay in `models.PAIR_EVENTS` and `learning.BUILD_EVENTS`, so events already
+  logged keep teaching. Opening Studio carries the same weak-label weight, so
+  the loop loses no kind of signal while they are off.
 - **Studio's lane gain is linear**; the panel prints `20·log10(gain)` dB.
 - **Studio's lane tempo is the full mix's** (`laneBpmFor`), as everywhere else.
 - **Studio's WAV export sends the trim start as the offset**; `HEADER_W = 150`
@@ -1662,8 +1679,9 @@ Contexts: `dock`, `track_detail`, `studio`, `parts` (Library → Parts),
 - **A dock card is a song pair; what it acts on is the pairing it shows.**
   Identity that survives a step is `pairModel.pairKey`; anything about one
   pairing is `keyOf`.
-- **The dock's orders are the server's, except Effort** (`SECTION_TERM_ORDERS`);
-  an unmeasured term sorts last.
+- **The dock's orders and filters are the server's**; the browser never sorts or
+  filters a page itself, bar the tier chips and a typed tempo range. An
+  unmeasured term (`SECTION_TERM_ORDERS`, API only) sorts last.
 - **The Library view is keyed by column id**, and the table is virtualised on
   fixed two-line 44 px rows (`TrackTable.ROW_H` ≡ `.tt-row`'s height; the parts
   table reuses the row, `SegmentTable.ROW_H`). Change the row and both
@@ -1927,7 +1945,7 @@ table padded to 481,000 rows, as `bench_scale.py` does):
 | Library first rows after navigation | 930 / 675 / 743 ms (three loads) |
 | Library filter (5 queries) / sort (5 headers), median | 11 ms / 36 ms |
 | Scrolling 10,000 rows, 3 s at 120 px a frame | 181 frames, 1 over 25 ms (33 ms worst), 34 rows in the DOM |
-| Clipped text, 11 screens × 2 viewports (re-run 2026-12-30, 120 synthetic tracks) | 0 outside `EXEMPT` (253 before the fixes) |
+| Clipped text, 13 screens × 2 viewports (re-run 2026-12-30, 120 synthetic tracks) | 0 outside `EXEMPT` (253 before the fixes) |
 
 **Track detail's overlay** (Phase 4; synthetic, no Docker needed — the
 audition needs stems on disk):

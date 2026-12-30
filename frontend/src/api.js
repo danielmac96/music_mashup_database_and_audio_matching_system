@@ -293,7 +293,6 @@ export const api = {
 
   getMashups: ({
     comboType = "",
-    minScore = 0,
     limit = 50,
     vocalSongId = null,
     instSongId = null,
@@ -301,22 +300,17 @@ export const api = {
     // would just show fewer rows, not better ones.
     maxPerSong = 3,
     // T3.5 filters — also server-side, and for the same reason.
-    genre = "", era = "", energy = "", bpmBand = "", vocalForward = false,
+    genre = "", energy = "", bpmBand = "",
     // Phase C — cap on how much work a pair costs to build (0-1). null = any.
     maxEffort = null,
     // "score" is the server's default order — easy first: the tier, Drop-ins
     // first inside it, then fit minus effort — and is sent as no parameter.
-    // "uncertain" is the model's blind spots, where a verdict buys the most
-    // information per keypress.
     order = "score",
-    // Phase F — 0 = safest fit first, 1 = most adventurous. Only reorders pairs
-    // that already cleared every technical gate; it never surfaces a bad fit.
-    adventure = 0,
     // Title/artist substring on either side, and paging past the first page —
     // both in SQL, so they search and page the library rather than the page.
     search = "", offset = 0,
-    // Keepers / unrated, the landing key ± n Camelot steps, section types.
-    rated = "", key = "", keyTol = 1, vocalLabel = "", instLabel = "",
+    // Keepers / unrated, the landing key ± n Camelot steps.
+    rated = "", key = "", keyTol = 1,
     // Only Drop-in pairs (matcher/compat.dropin — the server's rule, in SQL).
     dropin = false,
   } = {}) => {
@@ -324,23 +318,17 @@ export const api = {
     if (search) params.set("search", search);
     if (offset > 0) params.set("offset", String(offset));
     if (comboType) params.set("combo_type", comboType);
-    if (minScore) params.set("min_score", String(minScore));
     params.set("limit", String(limit));
     if (vocalSongId != null) params.set("vocal_song_id", String(vocalSongId));
     if (instSongId != null) params.set("inst_song_id", String(instSongId));
     params.set("max_per_song", String(maxPerSong));
     if (maxEffort != null) params.set("max_effort", String(maxEffort));
     if (order && order !== "score") params.set("order", order);
-    if (adventure > 0) params.set("adventure", String(adventure));
     if (genre) params.set("genre", genre);
-    if (era) params.set("era", era);
     if (energy) params.set("energy", energy);
     if (bpmBand) params.set("bpm_band", bpmBand);
-    if (vocalForward) params.set("vocal_forward", "true");
     if (rated) params.set("rated", rated);
     if (key) { params.set("key", key); params.set("key_tolerance", String(keyTol)); }
-    if (vocalLabel) params.set("vocal_label", vocalLabel);
-    if (instLabel) params.set("inst_label", instLabel);
     if (dropin) params.set("dropin", "true");
     return jsonFetch(`/api/mashups?${params}`);
   },
@@ -362,18 +350,12 @@ export const api = {
     jsonFetch(`/api/mashups/pairings?vocal_song_id=${vocalSongId}`
       + `&inst_song_id=${instSongId}&combo_type=${encodeURIComponent(comboType)}`),
 
-  // Which genre / era / BPM / energy values the scored pairs actually contain,
+  // Which genre / BPM / energy values the scored pairs actually contain,
   // so the dock's filter menus only offer what will match something.
   getMashupFilters: () => jsonFetch("/api/mashups/filters"),
 
-  // "Best bed for each of my vocals": every acapella gets one row, ordered by
-  // how good its best option is.
-  getBestBedPerVocal: ({ limit = 40, perVocal = 1, minScore = 0 } = {}) =>
-    jsonFetch(`/api/mashups/by-vocal?limit=${limit}&per_vocal=${perVocal}`
-      + `&min_score=${minScore}`),
-
-  // Export the top N pairs (under the given filters) as one zip of FL session
-  // folders. Body keys are the list route's: top_n, min_score, max_effort, …
+  // Export exactly these pairs ({ pairs: [the four ids] }) as one zip of FL
+  // session folders.
   startSessionBatch: (body) =>
     jsonFetch("/api/mashups/session/batch", {
       method: "POST",
@@ -492,7 +474,7 @@ export const api = {
   // so the browser never has to reconcile results against the library itself.
 
   // Where the library is thin: vocals with few beds, beds with few vocals.
-  discoveryGaps: (maxPartners = 2) => jsonFetch(`/api/discovery/gaps?max_partners=${maxPartners}`),
+  discoveryGaps: () => jsonFetch("/api/discovery/gaps"),
 
   discoverySearch: (q, kind = "tracks", cursor = null, limit = 20) =>
     jsonFetch(`/api/discovery/search?${new URLSearchParams({

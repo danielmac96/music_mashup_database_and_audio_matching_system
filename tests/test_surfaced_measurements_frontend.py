@@ -34,13 +34,17 @@ def _classes_styled(src: str):
 # ── pair dock: filters, search, paging, per-vocal, batch export ──────────────
 
 def test_dock_filters_go_to_the_server():
-    """The dock used to send only limit + scope; every filter the list route
-    accepts must now reach it, and none may be applied to the fetched page."""
+    """Every filter the dock offers reaches the list route; none is applied to
+    the fetched page."""
     fn = DOCK_HOOK[DOCK_HOOK.index("function filterOpts"):]
     fn = fn[:fn.index("\n}\n")]
-    for k in ("search", "minScore", "maxEffort", "genre", "era", "energy",
-              "bpmBand", "vocalForward", "adventure"):
-        assert k in fn, k
+    offered = DOCK_HOOK[DOCK_HOOK.index("export const DOCK_FILTERS = {"):]
+    offered = re.sub(r"//.*", "", offered[:offered.index("\n};")])
+    keys = set(re.findall(r"(\w+):", offered))
+    assert keys == {"search", "maxEffort", "genre", "energy", "bpmBand",
+                    "rated", "key", "keyTol", "dropin"}
+    for k in keys:
+        assert f"{k}: f.{k}" in fn, k
     assert "...filterOpts(filters)" in DOCK_HOOK
     for k in ("search", "offset"):
         assert f'params.set("{k}"' in API, k
@@ -56,10 +60,15 @@ def test_load_more_pages_by_offset_and_dedupes_on_the_pair_key():
     assert "loadMore" in DOCK and "hasMore" in DOCK
 
 
-def test_best_bed_per_vocal_and_batch_export_are_reachable():
-    assert "api.getBestBedPerVocal" in DOCK_HOOK
-    assert '"/api/mashups/by-vocal' in API or "`/api/mashups/by-vocal" in API
-    assert "api.startSessionBatch" in DOCK_HOOK
+def test_batch_export_sends_exactly_the_cards_on_screen():
+    """The FL export used to re-run a query that knew nothing of the selected
+    track, Keepers, Drop-ins or the landing key, so the folder could hold other
+    pairs than the list. It names the pairs, and the pairings, on screen."""
+    fn = DOCK_HOOK[DOCK_HOOK.index("const exportBatch"):]
+    fn = fn[:fn.index("}, [")]
+    assert "visibleRef.current" in fn and "api.startSessionBatch({ pairs:" in fn
+    for k in ("vocal_song_id", "inst_song_id", "vocal_section_idx", "inst_section_idx"):
+        assert f"{k}: c.{k}" in fn, k
     assert '"/api/mashups/session/batch"' in API
     assert "exportBatch" in DOCK and "sessionArchiveUrl" in DOCK
 

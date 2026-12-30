@@ -78,57 +78,63 @@ export function LearningPanel() {
   return (
     <div className="learning-panel">
       <div className="learn-grid">
-        <span className="faint">Labels</span>
+        <span className="faint">Learned from</span>
         <span>
-          <b>{st.labels.strong}</b> verdicts ({v.love || 0} love · {v.ok || 0} ok · {v.no || 0} no)
-          {" · "}<b>{st.labels.weak_events}</b> pair events
+          <b>{st.labels.strong}</b> rating{st.labels.strong === 1 ? "" : "s"}
+          {" · "}<b>{st.labels.weak_events}</b> things you did with a pair
         </span>
-        <span className="faint">Model share α</span>
+        <span className="faint">Your share</span>
         <span title={`α = n / (n + ${st.k}), capped at ${st.alpha_max}; n = verdicts the active model learned from`}>
-          <b>{fmt(st.alpha)}</b>
           {st.alpha > 0
-            ? ` — your model decides ${Math.round(st.alpha * 100)} % of each pair's score, the rules the rest`
-            : " — the rules alone rank every pair"}
-        </span>
-        <span className="faint">Active</span>
-        <span>
-          {st.active
-            ? <>{st.active.version} · held-out AUC <b>{fmt(st.active.auc_strong, 3)}</b> vs rules {fmt(st.active.rule_auc, 3)}</>
-            : "no model — the rules"}
-        </span>
-        <span className="faint">Last retrain</span>
-        <span>
-          {last ? <>{last.last_train_at} UTC · {last.reason} · {last.result}</> : "never"}
+            ? <>what it learned from you decides <b>{Math.round(st.alpha * 100)} %</b> of each pair's score</>
+            : "nothing yet: the built-in rules rank every pair"}
         </span>
         <span className="faint">Next retrain</span>
         <span>
           {st.auto
-            ? `after ${Math.max(0, st.thresholds.strong - st.new_since.strong)} more verdicts or `
-              + `${Math.max(0, st.thresholds.weak - st.new_since.weak)} more pair events, while the pipeline is idle`
+            ? `after ${Math.max(0, st.thresholds.strong - st.new_since.strong)} more ratings or `
+              + `${Math.max(0, st.thresholds.weak - st.new_since.weak)} more actions, while nothing is processing`
             : "automatic retraining is off"}
-          {st.labels.strong < st.min_strong && ` (the first model needs ${st.min_strong} verdicts)`}
+          {st.labels.strong < st.min_strong && ` (the first one needs ${st.min_strong} ratings)`}
         </span>
-        {terms.length > 0 && (
-          <>
-            <span className="faint">Agree with your ears</span>
-            <span>{terms.map((t) => `${t.label} (AUC ${fmt(t.auc)})`).join(" · ")}</span>
-          </>
-        )}
       </div>
-      <AucTrend history={st.history} />
-      <div className="ml-actions" style={{ marginTop: 8 }}>
-        <button className="mini-btn" disabled={busy} onClick={() => run(api.retrainNow,
-          "Retraining — the new model is used only if it beats the active one")}>
-          ⟳ Retrain now</button>
-        <button className="mini-btn" disabled={busy || !st.history?.some((h) => h.activated_at)}
-          title="Re-activate the model that was active before this one (or the rules, if none)"
-          onClick={() => run(api.rollbackModel, "Rolling back — re-ranking the stored pairs")}>
-          ↶ Roll back</button>
-        <button className="mini-btn" disabled={busy || !st.active}
-          title="Rank with the rules alone; your models are kept"
-          onClick={() => run(api.rulesOnly, "Rules only — re-ranking the stored pairs")}>
-          Rules only</button>
-      </div>
+      <details className="help-more">
+        <summary>Details and roll back</summary>
+        <div className="learn-grid">
+          <span className="faint">Ratings</span>
+          <span>{v.love || 0} love · {v.ok || 0} ok · {v.no || 0} no</span>
+          <span className="faint">Active</span>
+          <span>
+            {st.active
+              ? <>{st.active.version} · held-out AUC <b>{fmt(st.active.auc_strong, 3)}</b> vs rules {fmt(st.active.rule_auc, 3)}</>
+              : "no model — the rules"}
+          </span>
+          <span className="faint">Last retrain</span>
+          <span>
+            {last ? <>{last.last_train_at} UTC · {last.reason} · {last.result}</> : "never"}
+          </span>
+          {terms.length > 0 && (
+            <>
+              <span className="faint">Agree with your ears</span>
+              <span>{terms.map((t) => `${t.label} (AUC ${fmt(t.auc)})`).join(" · ")}</span>
+            </>
+          )}
+        </div>
+        <AucTrend history={st.history} />
+        <div className="ml-actions" style={{ marginTop: 8 }}>
+          <button className="mini-btn" disabled={busy} onClick={() => run(api.retrainNow,
+            "Retraining — the new model is used only if it beats the active one")}>
+            ⟳ Retrain now</button>
+          <button className="mini-btn" disabled={busy || !st.history?.some((h) => h.activated_at)}
+            title="Re-activate the model that was active before this one (or the rules, if none)"
+            onClick={() => run(api.rollbackModel, "Rolling back — re-ranking the stored pairs")}>
+            ↶ Roll back</button>
+          <button className="mini-btn" disabled={busy || !st.active}
+            title="Rank with the rules alone; your models are kept"
+            onClick={() => run(api.rulesOnly, "Rules only — re-ranking the stored pairs")}>
+            Rules only</button>
+        </div>
+      </details>
     </div>
   );
 }

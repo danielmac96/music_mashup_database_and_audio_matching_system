@@ -29,6 +29,12 @@ const SCREENS = [
     const card = p.locator(".pair-card").first();
     if (await card.count()) { await card.click(); await p.waitForTimeout(400); }
   }],
+  ["dock-filters", async (p) => {
+    await rail(p, "Library");
+    const f = p.locator(".pd-filterbtn");
+    if (await f.getAttribute("aria-expanded") !== "true") await f.click();
+    await p.waitForTimeout(600);
+  }],
   ["vocal-parts", async (p) => {
     await rail(p, "Library");
     await p.getByRole("button", { name: "Vocal parts" }).click();
@@ -64,6 +70,12 @@ const SCREENS = [
     }
   }],
   ["discover", async (p) => { await rail(p, "Discover"); }],
+  ["discover-gaps", async (p) => {
+    await rail(p, "Discover");
+    await p.getByRole("tab", { name: "Suggestions" }).click();
+    await p.getByRole("button", { name: "Library gaps" }).click();
+    await p.waitForTimeout(900);
+  }],
   ["match", async (p) => {
     // Find a match: ask for anything, then open the first suggestion.
     await rail(p, "Find a match");
@@ -78,6 +90,9 @@ const SCREENS = [
     await rail(p, "Library");
     await p.getByRole("button", { name: "Settings" }).click();
     await p.waitForTimeout(800);
+    // The folded halves too: a closed <details> has no text to clip.
+    for (const s of await p.locator(".settings-drawer details > summary").all()) await s.click();
+    await p.waitForTimeout(200);
   }],
 ];
 
