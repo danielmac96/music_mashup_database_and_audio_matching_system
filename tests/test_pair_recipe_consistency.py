@@ -285,18 +285,13 @@ def test_the_plan_and_the_fl_session_take_the_recipes_level(models):
 
 # ── the recipe on screen, and in the audio ───────────────────────────────────
 
-def test_the_card_and_the_mini_studio_show_the_recipe():
-    strip = _read("components/pairs/RecipeStrip.jsx")
-    assert "recipe.adjustments" in strip and "recipe.warnings" in strip
-    assert "title={a.why}" in strip, "every adjustment explains itself"
+def test_the_card_shows_the_recipe():
     card = _read("components/PairCard.jsx")
     assert "const doChips = r.adjustments || [];" in card
     assert "const watch = r.warnings || [];" in card
     assert "title={[a.why," in card, "every DO chip explains itself"
-    assert "<RecipeStrip recipe={pair.recipe} compact" in _read("components/segments/MiniStudio.jsx")
     css = (FRONT / "styles.css").read_text(encoding="utf-8")
-    for cls in (".pc-recipe", ".pc-adj.free", ".pc-adj.light", ".pc-adj.heavy",
-                ".pc-warn", ".pcx-do", ".pcx-watch"):
+    for cls in (".pcx-do", ".pcx-watch"):
         assert cls in css, cls
 
 

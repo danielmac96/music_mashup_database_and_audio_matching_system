@@ -32,7 +32,7 @@ CSS = _read("styles.css")
 FILES = {p.name: p.read_text(encoding="utf-8") for p in SEG.glob("*.js*")}
 PARTS = {p.name: p.read_text(encoding="utf-8")
          for p in (SRC / "components" / "parts").glob("*.js*")}
-HOOKS = {n: _read(f"hooks/{n}") for n in ("useSegments.js", "useMiniStudio.js")}
+HOOKS = {n: _read(f"hooks/{n}") for n in ("useSegments.js",)}
 
 
 def test_parts_are_a_library_mode_and_the_old_route_redirects():
@@ -92,56 +92,38 @@ def test_the_tier_is_never_computed_client_side():
 
 def test_ratings_and_notes_go_through_the_shared_hooks():
     screen = PARTS["PartsDock.jsx"]
-    band = FILES["MiniStudio.jsx"]
     assert 'ratings.rate(focused, Number(e.key), "parts")' in screen
     assert 'ratings.rate(c, n, "parts")' in screen
-    # The third argument is the pair-event context (readme §5.13); the rating
-    # still goes through the one shared hook.
-    assert 'ratings.rate(pair, n, "parts")' in band and "notes.save(pair" in band
-    assert "sets." not in band and "sets." not in screen     # Sets are removed
+    assert "notes.save(c, n)" in screen
+    assert "sets." not in screen                             # Sets are removed
 
 
-def test_the_mini_studio_plays_what_the_card_prints():
-    """The band's starting point is the pair row's own numbers — the dock's
-    audition and Studio read the same ones (§7, one transpose per pair)."""
-    hook = HOOKS["useMiniStudio.js"]
-    for field in ("pair.semitone_shift", "r.bed_rate", "pair.stretch_factor",
-                  "r.vocal_lane_gain", "r.bed_lane_gain", "r.bed_highpass_hz",
-                  "pair.alignment_offset"):
-        assert field in hook, field
-    assert "hookUrl(pair.vocal_song_id" in hook and "hookUrl(pair.inst_song_id" in hook
-    # Riding a fader must not restart the bar.
-    assert "updateVoiceParams" in hook
-    # Studio's lane gain is linear: the band prints 20·log10 (§7).
-    assert "20 * Math.log10(g)" in FILES["MiniStudio.jsx"]
+def test_a_match_loops_on_the_apps_one_player():
+    """A match plays exactly as a pair-dock card does — same player, same clips
+    from the row's play spans — and its keys follow the dock's."""
+    dock = PARTS["PartsDock.jsx"]
+    assert 'onPlay={(c) => dock.play(c, "parts")}' in APP
+    assert "onPlay={() => { setCursor(i); onPlay(c); }}" in dock
+    assert "playing={looping(c)}" in dock and "expanded={open && i === cursor}" in dock
+    assert 'e.key === " " && focused' in dock and "onPlay(focused);" in dock
+    assert 'solo("vox")' in dock and 'solo("bed")' in dock
+    # [ ] keeps the ear going: a looping match hands over to the next one.
+    assert "looping(focused)) onPlay(next);" in dock
+    # Nothing here owns a second engine.
+    for src in (dock, *FILES.values()):
+        assert "new MashupEngine" not in src
+    assert not (SEG / "MiniStudio.jsx").exists()
 
 
-def test_open_in_studio_carries_the_tweaks():
-    assert "onOpenStudio(pair, tweaks)" in FILES["MiniStudio.jsx"]
-    assert "const pairToStudio = (c, tweaks = null)" in APP and "    tweaks,\n" in APP
-    studio = _read("components/MixStudio.jsx")
-    for k in ("tw?.semitones", "tw?.tempoPct", "tw?.nudgeDeltaSec", "tw?.vocalGain",
-              "tw?.bedGain", "tw?.hpHz"):
-        assert k in studio, k
-
-
-def test_the_wav_render_places_the_trim_start_as_the_offset():
-    """§7: build_mixdown puts a clip's first rendered sample at offset_sec.
-    Phase 4: the clips start at the pair's play spans (the vocal's pickup,
-    useMiniStudio.clipsOf), the bed offset converted by bedOffsetFor."""
-    band = FILES["MiniStudio.jsx"]
-    assert "const cl = clipsOf(pair, s);" in band
-    assert "clip_start: cl.vStart, clip_end: cl.vEnd" in band
-    assert "clip_start: cl.bStart, clip_end: cl.bEnd" in band
-    assert "const off = cl.bedOffset;" in band
-    hook = (ROOT / "frontend" / "src" / "hooks" / "useMiniStudio.js").read_text(encoding="utf-8")
-    assert "bedOffsetFor(pair, s.nudgeMs / 1000, vStart, bStart, s.vocalRate, bedRate)" in hook
-    assert 'j.status === "completed"' in band
+def test_open_in_studio_stops_the_loop_and_hands_the_pair_over():
+    dock = PARTS["PartsDock.jsx"]
+    fn = dock[dock.index("const openStudio = (c) => {"):]
+    fn = fn[:fn.index("};")]
+    assert fn.index("player.stop();") < fn.index("onOpenStudio(c);")
+    assert 'track("open_studio", c, { context: "parts" })' in fn
 
 
 def test_one_sound_at_a_time():
-    band = FILES["MiniStudio.jsx"]
-    assert "player.stop()" in band and "ms.pause()" in band
     assert 'if (route === "library" || route === "track" || route === "studio") return undefined;' in APP
 
 
@@ -315,30 +297,12 @@ def test_ways_in_from_track_detail_and_the_palette():
     assert "seeded.current === seed.at" in view and "onSelect(hit);" in view
 
 
-def test_the_mini_studio_declares_every_hook_before_its_early_return():
-    """React error #310: a hook below `if (!pair) return …` changes the hook
-    count the moment a pair is armed, and the whole screen goes blank."""
-    band = FILES["MiniStudio.jsx"]
-    body = band[band.index("export function MiniStudio"):]
-    early = body.index("\n  if (!pair) {")
-    assert not re.search(r"\buse(Effect|State|Ref|Memo|Callback|MiniStudio)\(", body[early:])
-
-
 def test_parts_survive_a_trip_to_studio():
     """The mode and the selected part live in App, so Studio and back finds
-    them; off the Library the parts dock owns no keys and the band is silent."""
+    them; off the Library the parts dock owns no keys."""
     assert 'const [libMode, setLibMode] = useState("tracks");' in APP
     assert "const [selectedPart, setSelectedPart] = useState(null);" in APP
     assert 'active={route === "library"}' in APP
     assert "if (!active || !part) return undefined;" in PARTS["PartsDock.jsx"]
-    assert "if (!active && ms.playing) ms.pause()" in FILES["MiniStudio.jsx"]
     # The section list is fetched on the first visit to Parts, not at start.
     assert 'useSegments(libMode !== "tracks")' in APP
-
-
-def test_no_component_is_declared_inside_a_render():
-    """A component declared in a render is a new type every render; the loop
-    position re-renders the band ~60×/s and its buttons were remounted mid-click."""
-    band = FILES["MiniStudio.jsx"]
-    assert "const Step = (" not in band
-    assert not re.search(r"\n  const [A-Z]\w* = \(\{", band)

@@ -64,18 +64,6 @@ export function playStartsOf(c) {
     : [c.vocal_section_start, c.inst_section_start];
 }
 
-/** The bed clip's offset (display seconds) for clips starting at
- *  (vStart, bStart), given `nudgeSec` — the bed's offset as measured with
- *  both clips at their SECTION starts (alignment_offset's meaning). The same
- *  content lines up either way; at the suggestion (nudge = alignment_offset)
- *  and the play spans it is 0. */
-export function bedOffsetFor(c, nudgeSec, vStart, bStart, vRate = 1, bRate = 1) {
-  const vss = c.vocal_section_start ?? vStart ?? 0;
-  const bss = c.inst_section_start ?? bStart ?? 0;
-  return (nudgeSec || 0) + ((bStart ?? bss) - bss) / (bRate || 1)
-    - ((vStart ?? vss) - vss) / (vRate || 1);
-}
-
 /** The bed's original vocal, over the same span as the bed (Track detail's
  *  overlay, `O`): its URL, or null. */
 export function ghostUrlFor(c) {

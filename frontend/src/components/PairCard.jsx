@@ -121,7 +121,7 @@ function WhyBar({ c, base }) {
 export function PairCard({ candidate: c, rating, onRate, focused = false, expanded = false,
                            playing = false, onSelect, onToggle, onPlay, onStudio,
                            onHide = null,
-                           note = "", onNote = null, onCompare = null,
+                           note = "", onNote = null,
                            reasons = [], onReason = null, durationOf = () => null,
                            hidden = false, justRated = false, optionIndex = 0,
                            optionCount = 1, onStep = null, tuneBase = null }) {
@@ -236,14 +236,14 @@ export function PairCard({ candidate: c, rating, onRate, focused = false, expand
       {expanded && (
         <Expanded c={c} rating={rating} note={note} onNote={onNote} reasons={reasons}
           onReason={onReason} onStudio={onStudio}
-          onCompare={onCompare} onHide={onHide} durationOf={durationOf} hidden={hidden} />
+          onHide={onHide} durationOf={durationOf} hidden={hidden} />
       )}
     </div>
   );
 }
 
 function Expanded({ c, rating, note, onNote, reasons, onReason, onStudio,
-                    onCompare, onHide, durationOf, hidden }) {
+                    onHide, durationOf, hidden }) {
   const [draft, setDraft] = useState(note || "");
   useEffect(() => { setDraft(note || ""); }, [note]);
   const h = harmonyOf(c);
@@ -368,10 +368,6 @@ function Expanded({ c, rating, note, onNote, reasons, onReason, onStudio,
 
       <div className="pcx-actions">
         <button className="btn-primary" onClick={onStudio} title="Open both tracks in Studio">Open in Studio</button>
-        {onCompare && (
-          <button className="ui-btn" onClick={onCompare} aria-label="Compare"
-            title="Compare the two tracks in Analysis (c)">⇄</button>
-        )}
         {onNote && (
           <input className="pcx-note grow" value={draft}
             placeholder="Note — opener · use the 2nd chorus"

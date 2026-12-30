@@ -136,7 +136,7 @@ def _with_playback_terms(rows: list) -> list:
             r.get("vocal_bpm") or 0.0, r.get("inst_bpm") or 0.0)
         # Where the pair starts sounding: the vocal at its phrase pickup, the
         # bed at the point under it (phrase_align.play_spans — the dock loop,
-        # the mini studio, Studio and the FL session all read these).
+        # the parts dock, Studio and the FL session all read these).
         spans = play_spans(r, r["stretch_factor"] or 1.0)
         r["vocal_play_start"] = spans["vocal_play_start"] if spans else None
         r["bed_play_start"] = spans["bed_play_start"] if spans else None

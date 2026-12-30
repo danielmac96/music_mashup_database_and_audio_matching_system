@@ -7,7 +7,6 @@ import { StructureStrip } from "./StructureStrip";
 import { SectionTable } from "./SectionTable";
 import { TrackEditor } from "./TrackEditor";
 import { fmtAttr } from "../attributes";
-import { libraryStats, TrackCompare } from "./AnalysisPanels";
 import { OverlayPanel } from "./overlay/OverlayPanel";
 import { AudioSource, AudioSourcePicker } from "./AudioSourcePicker";
 import { Disclosure, KeyChip, StatusPill } from "./ui/primitives";
@@ -61,16 +60,7 @@ export function TrackDetail({ track, tracks, attributes = null, ratings, groups,
                               onRole, onBack, onStudio, onOpenTrack, onStatus,
                               onChanged, onDiscover = null, onLinesChanged = null,
                               onPlayPair = null, onChooseAttributes = null,
-                              onOpenQueue = null, onOpenSegments = null, running = false,
-                              compareSeed = null, onPlayPairCompare = null,
-                              onOpenPairCompare = null }) {
-  // Compare with… (3A: what Analysis › Compare was): this track against
-  // another, the pair both ways round and every attribute side by side.
-  const [compare, setCompare] = useState(null);
-  useEffect(() => { if (compareSeed) setCompare(compareSeed); }, [compareSeed]);
-  useEffect(() => { setCompare((c) => (c && c.a === track?.id ? c : null)); }, [track?.id]);
-  const compareStats = useMemo(() => (compare && attributes
-    ? libraryStats(tracks || [], attributes.catalogue || []) : {}), [compare, tracks, attributes]);
+                              onOpenQueue = null, onOpenSegments = null, running = false }) {
   const [sections, setSections] = useState([]);
   // The "Wrong audio?" picker and the key editor. Closed on every walk to
   // another track: they hold one track's state, which must not sit under
@@ -412,9 +402,6 @@ export function TrackDetail({ track, tracks, attributes = null, ratings, groups,
               <button className="ui-btn" onClick={onChooseAttributes}
                 title="Pick what shows here: Library → Columns & attributes (the Detail switches)">Choose attributes…</button>
             )}
-            <button className="ui-btn" onClick={() => setCompare({ a: track.id, b: null, at: Date.now() })}
-              title="Compare this track with another: the pair both ways round, every attribute side by side">
-              ⇄ Compare with…</button>
           </div>
         </Disclosure>
 
@@ -522,23 +509,6 @@ export function TrackDetail({ track, tracks, attributes = null, ratings, groups,
           )}
         </Disclosure>
       </div>
-      {compare && (
-        <>
-          <div className="drawer-scrim" onClick={() => setCompare(null)} />
-          <aside className="cols-sheet" aria-label="Compare two tracks"
-            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setCompare(null); } }}>
-            <div className="drawer-head">
-              <h2>Compare {track.title} with…</h2>
-              <span className="grow" />
-              <button className="drawer-x" onClick={() => setCompare(null)} aria-label="Close"
-                title="Close (esc)">✕</button>
-            </div>
-            <TrackCompare tracks={tracks || []} catalogue={attributes?.catalogue || []}
-              categories={attributes?.categories || []} stats={compareStats}
-              onPlayPair={onPlayPairCompare} onOpenPair={onOpenPairCompare} seed={compare} />
-          </aside>
-        </>
-      )}
     </div>
   );
 }

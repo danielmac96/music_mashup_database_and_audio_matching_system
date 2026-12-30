@@ -967,21 +967,6 @@ input, select { font-family: inherit; }
 .pc-role.vox { color: var(--run); }
 .pc-role.bed { color: var(--link); }
 
-/* The recipe strip: what to do (graded like the effort chip) and what to
-   listen out for. */
-.pc-recipe { padding: 0 11px 9px; display: flex; flex-direction: column; gap: 4px; }
-.pc-do, .pc-watch { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.pc-recipe-label { font-size: 9px; font-weight: 700; letter-spacing: 0.08em;
-  color: var(--faint); width: 38px; flex: none; }
-.pc-adj { font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: var(--r-ctl);
-  border: 1px solid transparent; cursor: help; }
-.pc-adj.free { background: rgba(46, 204, 113, 0.10); color: var(--ok); }
-.pc-adj.light { background: rgba(245, 166, 35, 0.12); color: var(--star); }
-.pc-adj.heavy { background: rgba(248, 113, 113, 0.14); color: var(--fail); }
-.pc-warn { font-size: 10.5px; color: var(--star); }
-.pc-warn + .pc-warn::before { content: "·"; margin-right: 4px; color: var(--faint); }
-.pc-recipe.compact .pc-watch { display: none; }
-
 /* ── the transport bar (56px) ──────────────────────────────────────────── */
 /* The bar is the last child of .app-main, not a cell of .lib-layout — it has
    to survive navigation, and it is the only thing on screen that does. */
@@ -2293,40 +2278,6 @@ input, select { font-family: inherit; }
 .an-switch.on { background: var(--accent); border-color: var(--accent); }
 .an-switch.on span { left: 16px; }
 .an-empty { padding: 32px 16px; color: var(--muted); font-size: 12.5px; }
-.an-compare { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 32px; display: flex; flex-direction: column; gap: 14px; }
-.an-pickers { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: end; max-width: 980px; }
-.an-picker { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.an-pickbox { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px; border-radius: var(--r-card); border: 1px solid var(--line-2); background: var(--well); }
-.an-pickbox.set { border-color: var(--accent); }
-.an-pickbox input { flex: 1; min-width: 0; height: 30px; border: 0; background: none; color: var(--fg); font: 400 13px var(--font-ui); outline: none; }
-.an-results { position: absolute; top: 64px; left: 0; right: 0; z-index: 40; display: flex; flex-direction: column; padding: 4px; background: var(--raised); border: 1px solid var(--line-2); border-radius: var(--r-card); box-shadow: var(--shadow-pop); }
-.an-swap { width: 34px; height: 40px; padding: 0; }
-.an-verdicts { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 10px; max-width: 980px; }
-.an-verdict { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.an-verdict b.vox { color: var(--vocal-label); font-weight: 500; }
-.an-verdict b.bed { color: var(--bed-label); font-weight: 500; }
-.an-verdictacts { display: flex; gap: 6px; }
-.an-none { min-height: 72px; display: flex; align-items: center; padding: 10px 12px; border-radius: var(--r-card); border: 1px dashed var(--line-2); color: var(--muted); font-size: 12px; }
-.an-diff { max-width: 980px; display: flex; flex-direction: column; }
-.an-diffhead { display: flex; align-items: center; gap: 10px; padding-bottom: 8px; }
-.an-diffhead b { font-size: 12.5px; font-weight: 600; }
-.an-dotkey { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--fg-2); }
-.an-dotkey i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
-.an-dotkey i.a { background: var(--fg); }
-.an-dotkey i.b { border: 2px solid var(--fg); }
-.an-diffrow { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(110px, 0.8fr) minmax(110px, 0.8fr) minmax(160px, 1.2fr); gap: 12px; align-items: center; min-height: 32px; padding: 0 10px; border-bottom: 1px solid var(--zebra); }
-.an-diffrow.differs { background: rgba(91, 140, 255, 0.06); box-shadow: inset 2px 0 0 var(--accent); }
-.an-diffcols { min-height: 28px; border-bottom: 1px solid var(--line); }
-.an-diffcat { padding: 12px 10px 4px; }
-.an-diffrow .l { font-size: 12.5px; color: var(--fg-2); }
-.an-diffrow .v { font-size: 12px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.an-dots { position: relative; height: 14px; }
-.an-dots .rail { position: absolute; left: 0; right: 0; top: 6px; height: 2px; background: var(--line); }
-.an-dots .dot { position: absolute; top: 2px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; }
-.an-dots .dot.a { background: var(--fg); }
-.an-dots .dot.b { border: 2px solid var(--fg); }
-.an-hint { max-width: 520px; font-size: 12.5px; }
-.an-hint b { color: var(--fg); }
 
 /* ========================================================================== *
  * Discover (revamp 4)
@@ -3005,7 +2956,7 @@ input, select { font-family: inherit; }
 .pcx-slot { flex-wrap: wrap; }
 
 /* ══════════════════════════════════════════════════════════════════════════
- * Segments — the matchup playground: vocals | beds over a mini studio band
+ * Parts — the vocal / bed part tables
  * ══════════════════════════════════════════════════════════════════════════ */
 .seg-screen { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 .seg-tables { min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
@@ -3101,51 +3052,6 @@ input, select { font-family: inherit; }
 .seg-empty { color: var(--muted); }
 
 /* the band */
-.seg-band {
-  min-height: 0; display: grid; grid-template-columns: minmax(220px, 1.1fr) minmax(0, 2fr) minmax(200px, 0.9fr);
-  gap: var(--s3); padding: var(--s3); background: var(--bg-sunk); border-top: 1px solid var(--line);
-  overflow: auto;
-}
-.seg-band.empty { display: flex; align-items: center; justify-content: center; }
-.seg-band-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; max-width: 560px; font-size: 12.5px; }
-.seg-band-empty b { font-size: 13px; }
-.seg-band-pair { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.seg-band-side { display: grid; grid-template-columns: 30px minmax(0, 1fr); column-gap: 6px; font-size: 12px; }
-.seg-band-side b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.seg-band-side .muted { grid-column: 2; font-size: 11.5px; }
-.seg-band-side.vocal .caps { color: var(--vocal); }
-.seg-band-side.bed .caps { color: var(--bed); }
-.seg-band-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
-.seg-band-chips .chip-sm { display: inline-flex; align-items: center; gap: 4px; color: var(--fg-2); }
-.seg-band-mix { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.seg-transport { display: flex; align-items: center; gap: 10px; }
-.seg-playbtn { width: 40px; }
-.seg-loopbar {
-  flex: 1; height: 10px; border-radius: var(--r-ctl); background: var(--well); border: 1px solid var(--line-2);
-  position: relative; overflow: hidden; cursor: pointer;
-}
-.seg-loopbar .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); opacity: 0.7; }
-.seg-err { color: var(--fail); font-size: 11.5px; }
-.seg-knobs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
-.seg-knob { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
-.seg-knob .ui-btn { height: 22px; min-width: 22px; padding: 0 5px; }
-.seg-knob .val { min-width: 62px; text-align: center; color: var(--fg); font-size: 11.5px; }
-.seg-knob input[type="range"] { width: 90px; }
-.seg-knob.edited .caps, .seg-knob.edited .val { color: var(--warn); }
-.seg-knob .caps.vocal { color: var(--vocal); }
-.seg-knob .caps.bed { color: var(--bed); }
-.seg-ms.on { background: var(--warn-bg); border-color: var(--warn); color: var(--warn-soft); }
-.seg-band-act { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.seg-band-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.seg-step { height: 24px; min-width: 26px; padding: 0 6px; }
-.seg-note {
-  height: 26px; padding: 0 8px; border-radius: var(--r-ctl); background: var(--well);
-  border: 1px solid var(--line-2); color: var(--fg-2); font: 400 12px var(--font-ui);
-}
-@media (max-width: 1400px) {
-  .seg-band { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); }
-  .seg-band-act { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: center; }
-}
 .sectab-match { display: inline-flex; gap: 6px; }
 .sectab-match button {
   height: 20px; padding: 0 7px; border-radius: var(--r-chip); cursor: pointer;
@@ -3179,9 +3085,6 @@ input, select { font-family: inherit; }
 .parts-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .parts-view .seg-filters { padding: 0 16px; }
 .parts-item { display: flex; flex-direction: column; gap: 6px; }
-.parts-audition { border: 1px solid var(--line-2); border-radius: var(--r-card); overflow: hidden;
-  background: var(--card); margin-bottom: 6px; }
-.parts-audition .seg-band { border-top: 0; }
 .parts-opts { flex-wrap: wrap; row-gap: 6px; }
 .pd-msgline { padding: 2px 14px 8px; font-size: 12px; }
 
@@ -3209,7 +3112,6 @@ input, select { font-family: inherit; }
 .an-filterbtn.on { border-color: var(--accent); background: var(--select); color: var(--fg); }
 .an-filterbtn:disabled { opacity: 0.45; cursor: default; }
 .cols-sheet .drawer-head { padding: 14px 16px 0; margin-bottom: 10px; }
-.cols-sheet .an-compare { flex: 1; min-height: 0; overflow: auto; padding: 0 16px 16px; }
 
 /* "Why this pair" (3B): what drove the rank, as one thin bar on every card. */
 .pc-whybar { display: flex; gap: 2px; height: 5px; margin: 7px 2px 1px; border-radius: var(--r-pill);

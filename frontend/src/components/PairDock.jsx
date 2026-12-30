@@ -26,7 +26,7 @@ const DOCK_MIN = 320;
 const DOCK_MAX = 640;
 const DOCK_DEFAULT = 400;
 
-const KEYS = "↑↓ move · ←→ pairing · space loop · 1–5 rate · q–u why · ⏎ expand · V/B solo · h hide · c compare";
+const KEYS = "↑↓ move · ←→ pairing · space loop · 1–5 rate · q–u why · ⏎ expand · V/B solo · h hide";
 
 // Values offered by the library-wide menus. Bands, not free ranges, because
 // they are what the server accepts (database/models.py ERA_BANDS etc.).
@@ -119,7 +119,7 @@ function useDockWidth() {
 export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
                           onClearScope = null, freshness = null,
                           notes = null,
-                          onCompare = null, durationOf = () => null, tracks = null }) {
+                          durationOf = () => null, tracks = null }) {
   const { order, setOrder, rows, loading, error, cursor, setCursor, armedKey,
           play, openStudio, hide, unhide, audio, filters, setFilters, resetFilters,
           perVocal, hasMore, loadMore, loadingMore, exportBatch, expanded, toggleExpand,
@@ -276,7 +276,6 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
         onStudio={() => { setCursor(i); openStudio(c); }}
         note={notes ? notes.noteOf(c) : ""}
         onNote={notes ? (n) => notes.save(c, n) : null}
-        onCompare={onCompare ? () => onCompare(c) : null}
         onHide={() => (dock.isHidden(c) ? unhide(c) : hide(c))}
         durationOf={durationOf} tuneBase={dock.tuneBase} />,
     );

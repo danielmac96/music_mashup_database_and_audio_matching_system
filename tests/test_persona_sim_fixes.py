@@ -400,7 +400,7 @@ def test_studio_lanes_carry_fades_filters_and_undo():
     assert "fmtTime(o.vocal_section_start ?? 0)" in studio
 
 
-# ── 16. tempo octave fix, compare, notes ────────────────────────────────────
+# ── 16. tempo octave fix, notes ────────────────────────────────────
 
 def test_tempo_hint_flags_octave_errors():
     import json
@@ -422,15 +422,8 @@ def test_library_and_editor_offer_the_octave_fix():
     assert ">×2</button>" in editor and ">÷2</button>" in editor
 
 
-def test_compare_goes_to_analysis_and_the_card_carries_notes():
-    """c (or ⇄ Compare) opens Analysis › Compare with the pair's vocal and bed
-    picked; the expanded card writes the pair's note."""
-    hook, app = _read("hooks/usePairDock.js"), _read("App.jsx")
-    assert 'e.key === "c"' in hook and "onCompare(row)" in hook
-    assert "setCompareSeed({ a: c.vocal_song_id, b: c.inst_song_id" in app
-    # 3A: Compare lives on Track detail (the vocal's), not an Analysis tab.
-    assert "compareSeed={compareSeed && compareSeed.a === selectedTrackId" in app
-    assert "setA(String(seed.a));" in _read("components/AnalysisPanels.jsx")
+def test_the_card_carries_notes():
+    """The expanded card writes the pair's note."""
     dock = _read("components/PairDock.jsx")
     assert "notes.noteOf(c)" in dock and "pcx-note" in _read("components/PairCard.jsx")
     assert "export function usePairNotes" in _read("hooks/usePairNotes.js")
@@ -495,7 +488,7 @@ def test_discover_has_roles_gaps_and_a_search_hand_off():
     assert "onDiscover(" in _read("components/TrackDetail.jsx")
 
 
-# ── 18 / 19. help, Analysis compare, section lines ──────────────────────────
+# ── 18 / 19. help, section lines ──────────────────────────
 
 def test_help_opens_from_the_rail_and_the_question_mark():
     app, rail = _read("App.jsx"), _read("shell/Sidebar.jsx")
@@ -503,12 +496,6 @@ def test_help_opens_from_the_rail_and_the_question_mark():
     assert 'UtilButton glyph="?"' in rail and "New here" in rail
     help_ = _read("components/HelpPanel.jsx")
     assert "Your first mashup" in help_ and "Reading a pair" in help_
-
-
-def test_analysis_compares_two_tracks():
-    a = _read("components/AnalysisPanels.jsx")
-    assert "function TrackCompare" in a and "an-diffrow" in a and "Only where they differ" in a
-    assert "tracks={library.tracks}" in _read("App.jsx")
 
 
 def test_section_lines_follow_the_music_through_a_recut(db_path):

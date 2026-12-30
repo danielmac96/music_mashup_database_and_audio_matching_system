@@ -63,10 +63,6 @@ const SCREENS = [
       await panel.first().scrollIntoViewIfNeeded();
     }
   }],
-  ["compare", async (p) => {
-    const b = p.getByRole("button", { name: /Compare with/ });
-    if (await b.count()) { await b.first().click(); await p.waitForTimeout(500); }
-  }],
   ["discover", async (p) => { await rail(p, "Discover"); }],
   ["studio", async (p) => { await rail(p, "Studio"); }],
   ["queue", async (p) => { await rail(p, "Queue"); }],

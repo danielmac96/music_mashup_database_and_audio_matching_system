@@ -21,10 +21,8 @@ export const MAX_BUFFER = 400;
 
 let buffer = [];
 let timer = null;
-// The pair loop being timed on each channel: "player" (the app-wide player,
-// usePlayer) and "mini" (the parts dock's mini studio, its own engine). One
-// slot each, so one surface moving on never closes the other's loop.
-const listening = new Map();
+// The pair loop being timed: the app has one player (usePlayer), so one slot.
+let listening = null;
 let wired = false;
 
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
@@ -56,7 +54,7 @@ function wire() {
   if (wired || typeof window === "undefined") return;
   wired = true;
   timer = setInterval(() => flush(), FLUSH_MS);
-  const leave = () => { closeAllListening(); flush({ unload: true }); };
+  const leave = () => { closeListening(); flush({ unload: true }); };
   window.addEventListener("pagehide", leave);
   if (typeof document !== "undefined") {
     document.addEventListener("visibilitychange", () => {
@@ -109,9 +107,9 @@ export function flush({ unload = false } = {}) {
   } catch { /* an event is never worth an error */ }
 }
 
-function closeListening(channel) {
-  const l = listening.get(channel);
-  listening.delete(channel);
+function closeListening() {
+  const l = listening;
+  listening = null;
   if (!l) return;
   if (l.since != null) l.secs += (now() - l.since) / 1000;
   if (l.secs <= 0) return;                 // it never sounded
@@ -124,16 +122,16 @@ function closeListening(channel) {
  *  and, when the player moves off it, records `loop_play` with the seconds —
  *  or `skip` when that was under SKIP_SECS. `source` is the player's pair
  *  source ({ key, candidate, context, rank }) or null. */
-export function noteListening(source, playing, channel = "player") {
+export function noteListening(source, playing) {
   try {
     const key = source ? source.key : null;
-    let l = listening.get(channel);
-    if (l && l.key !== key) { closeListening(channel); l = null; }
+    let l = listening;
+    if (l && l.key !== key) { closeListening(); l = null; }
     if (!source) return;
     if (!l) {
       l = { key, candidate: source.candidate, context: source.context || "dock",
             rank: source.rank ?? null, secs: 0, since: null };
-      listening.set(channel, l);
+      listening = l;
     }
     if (playing && l.since == null) l.since = now();
     else if (!playing && l.since != null) {
@@ -141,10 +139,6 @@ export function noteListening(source, playing, channel = "player") {
       l.since = null;
     }
   } catch { /* never felt */ }
-}
-
-function closeAllListening() {
-  try { [...listening.keys()].forEach(closeListening); } catch { /* never felt */ }
 }
 
 /** For tests: what is waiting to be posted. */

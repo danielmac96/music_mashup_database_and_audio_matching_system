@@ -25,7 +25,7 @@ pair is placed and judged this way instead:
 
 ``alignment_offset`` keeps its meaning (alignment.align): seconds to shift the
 bed, after the stretch, relative to both sections starting together — so the
-recipe's nudge, Studio, the mini studio and the FL session read it unchanged.
+recipe's nudge, Studio, the parts dock and the FL session read it unchanged.
 """
 from __future__ import annotations
 
@@ -161,7 +161,7 @@ def vocal_phrase_options(vocal: Dict, phrases: Optional[Sequence[Dict]],
 
 def play_spans(placement: Dict, stretch: float) -> Optional[Dict]:
     """Where a placed pairing starts — and, with a window, stops — sounding:
-    the one definition the dock's loop, the mini studio, Studio, the overlay
+    the one definition the docks' loop, Studio, the overlay
     and the FL session read (readme §5.7, "Playing the placement").
 
     The vocal starts at its phrase PICKUP (never after the phrase's downbeat),
@@ -573,7 +573,7 @@ def best_window(placement: Dict, vocal: Dict, bed: Dict, stretch: float,
     own — it sang there too.
 
     A window is a stretch of the placement, never a placement of its own: the
-    dock loop, the mini studio, Studio and the FL session play it (play_spans)
+    docks' loop, Studio and the FL session play it (play_spans)
     with the pair's own alignment, so the bed bar is not chosen — it is the
     one under the vocal bar. Every bar line of the window is judged where the
     placement puts it, against ``tol_ms``.

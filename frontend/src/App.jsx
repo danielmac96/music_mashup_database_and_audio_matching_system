@@ -252,10 +252,7 @@ export default function App() {
   // a region — nothing is trimmed away. `scoredOption` rides along because
   // top_section_pairs is capped at six, so the row you are looking at need not
   // be among the options Studio re-fetches for itself.
-  // `tweaks` (Segments' mini studio): what was changed there — the bed's
-  // transpose and tempo, the nudge, both levels, the high-pass — so Studio
-  // opens on the pair as it was last heard.
-  const pairToStudio = (c, tweaks = null) => sendToStudio({
+  const pairToStudio = (c) => sendToStudio({
     vocalId: c.vocal_song_id,
     instId: c.inst_song_id,
     semitoneShift: c.semitone_shift ?? 0,
@@ -266,7 +263,6 @@ export default function App() {
     // Studio's header: the pair's tier and percentile as the dock printed them.
     confidenceTier: c.confidence_tier ?? null,
     percentile: c.score_percentile ?? null,
-    tweaks,
   });
 
   // Switching the Library's mode drops a part selected in the other one.
@@ -285,19 +281,8 @@ export default function App() {
   };
   const selectPart = (r) => setSelectedPart(r ? { ...r, _role: libMode } : null);
 
-  // `c` on a pair (or ⇄ Compare): Track detail → Compare with…, vocal
-  // against bed (3A: what Analysis › Compare was).
-  const [compareSeed, setCompareSeed] = useState(null);
-  const compareInAnalysis = (c) => {
-    track("compare", c, { context: "dock" });
-    setSelectedTrackId(c.vocal_song_id);
-    setCompareSeed({ a: c.vocal_song_id, b: c.inst_song_id, at: Date.now() });
-    setRoute("track");
-  };
-
   const dock = usePairDock({
     selectedTrackId, role: dockRole, ratings, onOpenStudio: pairToStudio, player,
-    onCompare: compareInAnalysis,
   });
   // A track's length, for the expanded pair card's section waveforms.
   const durationOf = useCallback(
@@ -363,7 +348,7 @@ export default function App() {
   // Space is the app-wide play/pause everywhere the dock is not already using
   // it for its own "loop this pair".
   useEffect(() => {
-    // Segments routes space itself: the mini studio when a pair is armed.
+    // The Library's docks and Studio route space themselves.
     if (route === "library" || route === "track" || route === "studio") return undefined;
     const onKey = (e) => {
       const el = e.target;
@@ -566,8 +551,6 @@ export default function App() {
                   onDiscover={discoverSearch}
                   onLinesChanged={dock.reload}
                   onPlayPair={(c) => dock.play(c, "track_detail")}
-                  compareSeed={compareSeed && compareSeed.a === selectedTrackId ? compareSeed : null}
-                  onPlayPairCompare={dock.play} onOpenPairCompare={pairToStudio}
                   onChooseAttributes={() => { setMode("tracks"); setColumnsReq(Date.now()); setRoute("library"); }}
                   onOpenQueue={openQueue}
                   onOpenSegments={openParts}
@@ -577,13 +560,14 @@ export default function App() {
             </main>
             {libMode !== "tracks" && route === "library" ? (
               <PartsDock part={selectedPart} role={libMode} ratings={ratings} notes={notes}
-                player={player} onOpenStudio={pairToStudio}
+                player={player} onPlay={(c) => dock.play(c, "parts")}
+                onOpenStudio={pairToStudio} durationOf={durationOf}
                 onClear={() => setSelectedPart(null)} active={route === "library"} />
             ) : (
             <PairDock dock={dock} ratings={ratings}
               notes={notes}
               scopeTrack={selectedTrack} onClearScope={route === "track" ? null : clearSelection}
-              onCompare={compareInAnalysis} durationOf={durationOf}
+              durationOf={durationOf}
               freshness={freshness}
               role={dockRole} onRole={setDockRole} tracks={library.tracks} />
             )}
@@ -709,9 +693,6 @@ export default function App() {
               // The dock says "instrumental", Segments says "bed".
               run: () => openParts({ songId: selectedTrack.id, sectionIndex: null,
                                         role: dockRole === "instrumental" ? "bed" : "vocal" }) }] : []),
-            ...(selectedTrack ? [{ key: "a:compare", glyph: "⇄",
-              label: `Compare ${selectedTrack.title} with…`, hint: "Track detail",
-              run: () => { setCompareSeed({ a: selectedTrack.id, b: null, at: Date.now() }); setRoute("track"); } }] : []),
             { key: "a:rail", glyph: "«", label: "Toggle rail", run: rail.toggle },
             ...(player.source ? [{ key: "a:play", glyph: "▶", label: "Play / pause",
               hint: "space", run: () => (player.playing ? player.pause() : player.resume()) }] : []),

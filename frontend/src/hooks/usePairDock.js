@@ -151,8 +151,7 @@ const TIER_INDEX = Object.fromEntries(TIERS.map((t, i) => [t.id, i]));
 // `player` is the app-wide one from usePlayer. The dock borrows it, so the bar
 // at the bottom is showing the same pair the dock's cursor is on.
 export function usePairDock({ selectedTrackId, role = "vocal", ratings,
-                              onOpenStudio, player,
-                              onCompare = null }) {
+                              onOpenStudio, player }) {
   const [order, setOrder] = useState("score");
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -522,7 +521,7 @@ export function usePairDock({ selectedTrackId, role = "vocal", ratings,
   }, [player, onOpenStudio]);
 
   // The keyboard model, from the dock's own footer: ↑↓ move, space loop, 1–5
-  // rate (and advance), ⏎ expand, V/B solo, h hide, c compare.
+  // rate (and advance), ⏎ expand, V/B solo, h hide.
   // `enabled` stops it firing while another screen is on top. The Library
   // table stops its own keys, so these act when the table is not focused.
   const bindKeys = useCallback((enabled, { space = true } = {}) => {
@@ -544,9 +543,6 @@ export function usePairDock({ selectedTrackId, role = "vocal", ratings,
       }
       if (e.key === " ") { if (!space) return; e.preventDefault(); play(row); return; }
       if (e.key === "Enter") { e.preventDefault(); toggleExpand(row); return; }
-      if ((e.key === "c" || e.key === "C") && row && onCompare) {
-        e.preventDefault(); onCompare(row); return;
-      }
       if (e.key === "v" || e.key === "V") {
         e.preventDefault();
         audio.setStemMode(audio.stemMode === "vox" ? "both" : "vox");
@@ -575,7 +571,7 @@ export function usePairDock({ selectedTrackId, role = "vocal", ratings,
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cursor, move, play, toggleExpand, hide, audio, onCompare, rateAndAdvance,
+  }, [cursor, move, play, toggleExpand, hide, audio, rateAndAdvance,
       lastRated, ratings, stepOption]);
 
   return {

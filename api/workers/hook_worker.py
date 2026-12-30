@@ -43,8 +43,8 @@ _WAV_SUBTYPES = ("PCM_16", "PCM_24", "PCM_32", "PCM_U8", "FLOAT", "DOUBLE")
 
 
 # One render per clip at a time. The dock preloads the next rows' clips and the
-# Segments mini studio loads the same windows, so two requests for one clip
-# arrive together; both used to write the same `<clip>.part`, truncating each
+# parts dock loads the same windows, so two requests for one clip arrive
+# together; both used to write the same `<clip>.part`, truncating each
 # other — one served a file still growing ("Response content longer than
 # Content-Length"), the other found its .part already renamed away and
 # answered 404. A second request now waits for the first and serves its file.
