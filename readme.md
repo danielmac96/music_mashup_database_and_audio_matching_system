@@ -1267,7 +1267,9 @@ unmarked song can be either once separated); its printed tempo must fall in
 the band (half/double time, 6 %) — or, with none printed, its genre must
 share a word with the band's commonest genre; a printed key narrows the band
 to the tracks within one Camelot step. N is the lonely tracks it could
-partner. Never a tempo or key nobody printed.
+partner. Never a tempo or key nobody printed: a key that is also a word ("Here
+I Am", "Bring Em Out", "5 A Day", "2 A.M.") is read only where it stands apart
+as a label (`fit_hints._printed_key`).
 
 ### 5.11 Rendering and export
 
