@@ -163,11 +163,19 @@ def test_the_migration_adds_a_table_and_touches_nothing_else(tmp_path):
     conn.close()
 
 
-def test_nothing_that_ranks_reads_the_settings():
-    """Collected only: what they are for is the owner's to decide."""
+def test_only_training_reads_the_settings():
+    """They teach (matcher/corrections.py, readme §5.8); no rule score, order or
+    worker reads them, and their one reader never writes."""
+    readers = []
     for path in [*(ROOT / "matcher").glob("*.py"), *(ROOT / "api" / "workers").glob("*.py")]:
         text = path.read_text(encoding="utf-8")
-        assert "studio_ratings" not in text and "mix_json" not in text, path.name
+        if "FROM studio_ratings" in text or "mix_json" in text:
+            readers.append(path.name)
+        if path.name != "learning.py":
+            assert "import corrections" not in text, path.name
+    assert readers == ["corrections.py"]
+    source = (ROOT / "matcher" / "corrections.py").read_text(encoding="utf-8")
+    assert not [w for w in ("INSERT", "UPDATE", "DELETE", "commit(") if w in source]
 
 
 # ── the Studio side, run under Node ──

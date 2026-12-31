@@ -224,6 +224,7 @@ class SaveSettingsRequest(BaseModel):
     loop_positive_secs: Optional[float] = None
     weak_w_skip: Optional[float] = None
     weak_w_hide: Optional[float] = None
+    weak_w_corrected: Optional[float] = None
     weak_w_shown: Optional[float] = None
     retrain_min_strong: Optional[int] = None
     retrain_min_weak: Optional[int] = None
@@ -306,7 +307,7 @@ def save_settings(req: SaveSettingsRequest) -> dict:
                  "dropin_bonus", "phrase_gap_secs",
                  "allin1_max_secs", "demucs_overlap",
                  "learn_k", "learn_alpha_max", "weak_w_build", "weak_w_loop",
-                 "loop_positive_secs", "weak_w_skip", "weak_w_hide", "weak_w_shown"):
+                 "loop_positive_secs", "weak_w_skip", "weak_w_hide", "weak_w_corrected", "weak_w_shown"):
         value = getattr(req, name)
         if value is not None:
             lo, hi = config._TUNABLE_FLOATS[name][2:]

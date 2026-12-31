@@ -578,6 +578,7 @@ WEAK_W_LOOP = 0.15         # a loop_play of LOOP_POSITIVE_SECS or more → good
 LOOP_POSITIVE_SECS = 20.0
 WEAK_W_SKIP = 0.10         # skip → bad
 WEAK_W_HIDE = 0.30         # hide → bad
+WEAK_W_CORRECTED = 0.30    # what was suggested, once you loved it changed → bad
 WEAK_W_SHOWN = 0.03        # shown in the top 5, nothing else done → bad
 # Retrain when this many new verdicts, or this many new non-`shown` events,
 # arrived since the last train — and only while the pipeline queues are idle.
@@ -694,6 +695,7 @@ _TUNABLE_FLOATS = {
     "weak_w_loop":       ("MASHUP_WEAK_W_LOOP", "WEAK_W_LOOP", 0.0, 1.0),
     "loop_positive_secs": ("MASHUP_LOOP_POSITIVE_SECS", "LOOP_POSITIVE_SECS", 1.0, 600.0),
     "weak_w_skip":       ("MASHUP_WEAK_W_SKIP", "WEAK_W_SKIP", 0.0, 1.0),
+    "weak_w_corrected":  ("MASHUP_WEAK_W_CORRECTED", "WEAK_W_CORRECTED", 0.0, 1.0),
     "weak_w_hide":       ("MASHUP_WEAK_W_HIDE", "WEAK_W_HIDE", 0.0, 1.0),
     "weak_w_shown":      ("MASHUP_WEAK_W_SHOWN", "WEAK_W_SHOWN", 0.0, 1.0),
 }

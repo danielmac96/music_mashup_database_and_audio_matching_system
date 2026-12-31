@@ -82,6 +82,7 @@ def settings() -> Dict:
         "loop_secs": current_float("loop_positive_secs"),
         "w_skip": current_float("weak_w_skip"),
         "w_hide": current_float("weak_w_hide"),
+        "w_corrected": current_float("weak_w_corrected"),
         "w_shown": current_float("weak_w_shown"),
         "min_strong": current_int("retrain_min_strong"),
         "min_weak": current_int("retrain_min_weak"),
@@ -198,13 +199,14 @@ def _row_columns() -> Tuple[str, ...]:
         _ROW_COLS = (
             "id", "vocal_song_id", "inst_song_id", "vocal_section_idx",
             "inst_section_idx", "vocal_camelot", "inst_camelot", "score_total",
-            "score_rule", "model_prob", "score_key", "score_section", "score_label",
+            "score_rule", "model_prob", "score_key", "score_section",
             "score_duration", "score_voice", "score_phrase", "score_room_section",
             "score_coverage", "score_energy_match", "score_effort",
             "harmonic_shift", "harmonic_confidence", "bass_clash", "score_timing",
             "timing_ok", "timing_err_max_ms", "score_slot", "slot_occupancy",
             "slot_phrase_match", "slot_register", "score_window", "dropin_mask",
-            "camelot_shift", "inst_section_label", "vocal_section_label", "scorer")
+            "camelot_shift", "score_original", "original_notes", "original_balance",
+            "original_level", "original_confidence", "scorer")
     return _ROW_COLS
 
 
@@ -305,6 +307,15 @@ def _row_for(key: Key, by_pair: Dict) -> Optional[dict]:
     return None
 
 
+def _heard(c, db) -> Optional[dict]:
+    from matcher.corrections import heard_row
+    try:
+        return heard_row(c, db)
+    except Exception:  # noqa: BLE001 — the verdict still counts, as suggested
+        log.exception("could not price a corrected mashup")
+        return None
+
+
 # ── Training ─────────────────────────────────────────────────────────────────
 
 def training_set(db_path=None, cfg: Optional[Dict] = None) -> Dict:
@@ -312,8 +323,13 @@ def training_set(db_path=None, cfg: Optional[Dict] = None) -> Dict:
 
     Each label becomes up to two rows: y·w as a positive and (1 − y)·w as a
     negative, so a soft label ("ok" = 0.6, a mixed bag of events) is learned
-    as exactly that share."""
-    from database.models import get_conn
+    as exactly that share.
+
+    A verdict given in Studio to a mashup that was changed first describes what
+    was heard (matcher/corrections.py), and when it was loved the version that
+    had been suggested is a weak negative (``w_corrected``)."""
+    from database.models import get_conn, verdict_for_rating
+    from matcher import corrections
     from matcher.features import FEATURE_NAMES, _documented_pairs, features_to_row
     cfg = cfg or settings()
     db = _db(db_path)
@@ -325,6 +341,14 @@ def training_set(db_path=None, cfg: Optional[Dict] = None) -> Dict:
         weak = weak_labels(conn, cfg, overridden, overridden_pairs)
         doc_pos, doc_all = _documented_pairs(conn)
         judged_pairs = {(k[0], k[1]) for k, _y in strong}
+        fixed = corrections.standing(conn)
+        # What was suggested in place of something you then loved, unless you
+        # judged that pairing itself.
+        replaced = [(c.suggested, 0.0, cfg["w_corrected"]) for c in fixed.values()
+                    if STRONG_LABELS[verdict_for_rating(c.rating)] == 1.0
+                    and (c.suggested == c.key or c.suggested not in overridden)]
+        known_bad = {k for k, *_ in replaced}
+        weak = [w for w in weak if w[0] not in known_bad]
         doc = [((v, i, None, None), 1.0, 1.0) for v, i, _m in doc_pos
                if (v, i) not in judged_pairs]
         pairs = ({(k[0], k[1]) for k, _y in strong} | {(k[0], k[1]) for k, _y, _w in weak}
@@ -352,6 +376,7 @@ def training_set(db_path=None, cfg: Optional[Dict] = None) -> Dict:
     labelled: List[Tuple[Key, float, float, str]] = (
         [(k, y, 1.0, "strong") for k, y in strong]
         + [(k, y, w, "weak") for k, y, w in weak]
+        + [(k, y, w, "corrected") for k, y, w in replaced]
         + [(k, y, w, "doc") for k, y, w in doc]
         + [(k, y, w, "sampled") for k, y, w in sampled])
     songs = {x for k, *_ in labelled for x in (k[0], k[1])}
@@ -359,9 +384,11 @@ def training_set(db_path=None, cfg: Optional[Dict] = None) -> Dict:
     ctx.load_sections(songs)
 
     X, y, w, groups, src, key_of, rule = [], [], [], [], [], [], []
-    n_by = {"strong": 0, "weak": 0, "doc": 0, "sampled": 0}
+    n_by = {"strong": 0, "weak": 0, "corrected": 0, "doc": 0, "sampled": 0}
     for key, label, weight, kind in labelled:
         row = _row_for(key, by_pair)
+        if kind == "strong" and key in fixed:
+            row = _heard(fixed[key], db) or row
         if row is None and kind != "strong":
             continue              # only a verdict is worth learning without its row
         feats = ctx.features(key[0], key[1], row,
@@ -521,6 +548,16 @@ def _active_row(conn) -> Optional[dict]:
     return dict(r) if r else None
 
 
+def _reads_todays_features(row: Optional[dict]) -> bool:
+    """Whether a stored model was trained on the features this build computes.
+    One that was not is never applied (model_scorer refuses it)."""
+    from matcher.features import FEATURE_NAMES
+    try:
+        return json.loads((row or {}).get("feature_names_json") or "[]") == FEATURE_NAMES
+    except (TypeError, ValueError):
+        return False
+
+
 def _counts(conn) -> Dict[str, int]:
     return {
         "strong": conn.execute("SELECT COUNT(*) FROM pair_feedback").fetchone()[0],
@@ -616,6 +653,7 @@ def train(db_path=None, reason: str = "manual", activate: bool = True,
         state = {"last_train_at": _now(), "reason": reason,
                  "strong_max_id": counts_now["strong_max_id"],
                  "weak_max_id": counts_now["weak_max_id"],
+                 "n_features": len(data["feature_names"]),
                  "n_strong": n_strong, "n_weak": data["counts"]["weak"]}
         if n_strong < MIN_STRONG or n_good < MIN_PER_CLASS or n_bad < MIN_PER_CLASS:
             state["result"] = (f"waiting for verdicts: {n_strong} of {MIN_STRONG}, "
@@ -641,6 +679,8 @@ def train(db_path=None, reason: str = "manual", activate: bool = True,
         conn = get_conn(db)
         try:
             active = _active_row(conn)
+            if not _reads_todays_features(active):
+                active = None       # it ranks nothing any more, so it is no bar
             version = conn.execute(
                 "SELECT COALESCE(MAX(version), 0) + 1 FROM models WHERE name=?",
                 (MODEL_NAME,)).fetchone()[0]
@@ -975,6 +1015,18 @@ def retrain_due(db_path=None, cfg: Optional[Dict] = None) -> Optional[str]:
     cfg = cfg or settings()
     if not cfg["auto"]:
         return None
+    from database.models import get_conn, get_pref
+    from matcher.features import FEATURE_NAMES
+    db = _db(db_path)
+    conn = get_conn(db)
+    try:
+        active = _active_row(conn)
+    finally:
+        conn.close()
+    # Once per change of features: the last train says which ones it read.
+    if active is not None and not _reads_todays_features(active) \
+            and (get_pref(_PREF, db_path=db) or {}).get("n_features") != len(FEATURE_NAMES):
+        return "the features changed"
     new = new_since_last_train(db_path)
     if new["strong"] >= cfg["min_strong"]:
         return f"{new['strong']} new verdicts"
@@ -1017,6 +1069,7 @@ def status(db_path=None) -> Dict:
     """Labels collected, the current α, the last retrain, the AUC trend and
     which terms agree with your ears."""
     from database.models import get_conn, get_pref
+    from matcher import corrections
     db = _db(db_path)
     cfg = settings()
     conn = get_conn(db)
@@ -1030,6 +1083,7 @@ def status(db_path=None) -> Dict:
             "n_weak, auc_strong, rule_auc, decision FROM models WHERE kind=? "
             "ORDER BY id DESC LIMIT 20", (MODEL_NAME,))]
         active = _active_row(conn)
+        corrected = len(corrections.standing(conn))
         blended = conn.execute(
             "SELECT COUNT(*) FROM mashup_candidates WHERE model_prob IS NOT NULL"
         ).fetchone()[0]
@@ -1039,6 +1093,7 @@ def status(db_path=None) -> Dict:
     blender = active_blender(db)
     return {
         "labels": {"strong": sum(verdicts.values()), "verdicts": verdicts,
+                   "corrected": corrected,
                    "events": events, "weak_events": sum(v for k, v in events.items()
                                                        if k != "shown")},
         "alpha": blender.alpha if blender else 0.0,

@@ -87,6 +87,8 @@ def score_placement(ctx: Dict, v_sec: Dict, b_sec: Dict, placement: Dict) -> Dic
                    fit, stretch, top.get("bpm"), patterns=patterns,
                    placement=placement if timing is not None else None,
                    timing=timing, slot=slot)
+    if placement.get("chosen_shift") is not None:
+        sp["chosen_shift"] = placement["chosen_shift"]
     s = dict(ctx["base"])
     s.update(dropin_facts(top, bed))
     s["engine"] = ctx["engine"] if timing is None else "essentia_fallback"
@@ -94,6 +96,8 @@ def score_placement(ctx: Dict, v_sec: Dict, b_sec: Dict, placement: Dict) -> Dic
     _apply_measured_harmony(top, bed, s, sp, ctx["sections_of"], weights, effort_weight)
     _apply_section_fit(s, sp, effort_weight, weights, ctx["cfg"]["section_weight"])
     row = candidate_dict(top, bed, s, section_pair=sp)
+    if placement.get("chosen_shift") is not None:
+        row["chosen_shift"] = placement["chosen_shift"]
     row["gated"] = placement.get("timing_ok") == 0
     return row
 

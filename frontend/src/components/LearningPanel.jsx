@@ -81,6 +81,7 @@ export function LearningPanel() {
         <span className="faint">Learned from</span>
         <span>
           <b>{st.labels.strong}</b> rating{st.labels.strong === 1 ? "" : "s"}
+          {st.labels.corrected > 0 && <> (<b>{st.labels.corrected}</b> after you changed the mix in Studio)</>}
           {" · "}<b>{st.labels.weak_events}</b> things you did with a pair
         </span>
         <span className="faint">Your share</span>

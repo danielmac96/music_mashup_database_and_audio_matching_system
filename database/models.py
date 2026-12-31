@@ -1929,8 +1929,8 @@ def upsert_pair_feedback(vocal_song_id: int, inst_song_id: int,
     inventing a star the user never picked; readers fill it in.
 
     `mix` is the Studio arrangement a star was given to (clean_studio_mix). It
-    is appended to studio_ratings in the same transaction; nothing here or in
-    training reads it back (readme §5.14)."""
+    is appended to studio_ratings in the same transaction; training
+    reads what was changed in it (matcher/corrections.py, readme §5.14)."""
     if rating is not None:
         rating = int(rating)
         if not 1 <= rating <= 5:

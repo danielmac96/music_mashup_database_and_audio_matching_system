@@ -544,7 +544,7 @@ Resolution order: **environment variable > `settings.json` > default.**
 | Slot weight / Drop-in bonus | `MASHUP_SLOT_WEIGHT` / `MASHUP_DROPIN_BONUS` | `slot_weight` / `dropin_bonus` | `0.20` (0 scores as before the term existed) / `0.02` (an order key, never the stored score) |
 | Partners every track keeps under the row cap | `MASHUP_RESERVE_PARTNERS` | `reserve_partners` | `8` per side (0 = the cap alone) |
 | Learning blend: k / α cap | `MASHUP_LEARN_K` / `MASHUP_LEARN_ALPHA_MAX` | `learn_k` / `learn_alpha_max` | `40` / `0.8` (α = n_strong / (n_strong + k)) |
-| Weak-label weights | `MASHUP_WEAK_W_BUILD`, `…_LOOP`, `…_SKIP`, `…_HIDE`, `…_SHOWN`; `MASHUP_LOOP_POSITIVE_SECS` | `weak_w_build`, `weak_w_loop`, `weak_w_skip`, `weak_w_hide`, `weak_w_shown`; `loop_positive_secs` | `0.30`, `0.15`, `0.10`, `0.30`, `0.03`; `20` s (a verdict is 1.0) |
+| Weak-label weights | `MASHUP_WEAK_W_BUILD`, `…_LOOP`, `…_SKIP`, `…_HIDE`, `…_SHOWN`, `…_CORRECTED`; `MASHUP_LOOP_POSITIVE_SECS` | `weak_w_build`, `weak_w_loop`, `weak_w_skip`, `weak_w_hide`, `weak_w_shown`, `weak_w_corrected`; `loop_positive_secs` | `0.30`, `0.15`, `0.10`, `0.30`, `0.03`, `0.30`; `20` s (a verdict is 1.0) |
 | Auto-retrain: on / new verdicts / new events | `MASHUP_AUTO_RETRAIN` / `MASHUP_RETRAIN_MIN_STRONG` / `MASHUP_RETRAIN_MIN_WEAK` | `auto_retrain` / `retrain_min_strong` / `retrain_min_weak` | on / `10` / `200` (non-`shown` events) |
 | Exploration: one dock slot in | `MASHUP_EXPLORE_EVERY` | `explore_every` | `8` (0 = off) |
 | Scoring knobs (`settings.json` or the environment; the app has no sliders) | `MASHUP_EFFORT_WEIGHT`, `MASHUP_SECTION_WEIGHT`, `MASHUP_BPM_MAX_DIFF`, `MASHUP_KEY_MIN_SCORE`, `MASHUP_STEM_QUALITY_MIN`, `MASHUP_MAX_SECTION_PAIRS`, `MASHUP_MAX_CANDIDATE_ROWS`, … | `effort_weight`, `match_weights`, `section_weights`, … | `config.py` (§5.7) |
@@ -1129,15 +1129,25 @@ what you do with it, retrains on its own, and never ranks worse than the rules.
   (0.10), a `hide` bad (0.30), and `shown` in the top five with nothing else
   done a very weak bad (0.03). Per pairing they add up to a soft label
   (good ÷ (good + bad)) with that weight; a verdict on the pairing (or a
-  section-less verdict on its song pair) overrides them. Documented mix pairs
+  section-less verdict on its song pair) overrides them.
+- **Studio corrections** (`matcher/corrections.py`, from `studio_ratings`,
+  §5.14). A star given in Studio judges the mashup as it was set up there. When
+  that is another transpose, another landing bar (the bed moved two beats or
+  more) or another section than the app had suggested, the verdict's features
+  are those of **what was heard**: the overlay's `score_placement` with that
+  landing and transpose forced. If it was loved, the **suggestion is a weaker
+  example** beside it, a bad one at `weak_w_corrected` (0.30), unless you judged
+  that pairing yourself. The newest star on the pairing stands: one given later
+  in the pair list describes the pair as suggested again. Tempo, levels, EQ,
+  fades and nudges under two beats are kept but not learned from. Documented mix pairs
   stored by the removed Mixes page stay positives, with sampled undocumented
   negatives at the skip weight.
 - **Features.** `matcher/features.pair_features` — one function for train and
   serve — now also reads the pairing's **scored row**: the rule's total
   (`score_rule`), measured harmony, the section terms, effort, timing, the slot
   and its parts, the phrase window, the Drop-in verdict (`compat.dropin`, with
-  `recipe.bed_shift`) and the two section labels (`ROW_FEATURE_NAMES`, appended
-  at the end). A verdict whose pairing a re-score dropped trains with
+  `recipe.bed_shift`) and the original match with its parts
+  (`ROW_FEATURE_NAMES`, at the end). What a section is called is not a feature. A verdict whose pairing a re-score dropped trains with
   `row_known = 0` and neutral row terms; a weak label without its row is left
   out. The song-level half is memoised per song pair (`song_cache`).
 - **The model.** sklearn's `HistGradientBoostingClassifier` with sample weights
@@ -1172,7 +1182,8 @@ what you do with it, retrains on its own, and never ranks worse than the rules.
   model cannot lock every later one out. The comparison used is stored in the
   model's metrics (`gate`), with the verdict watermark it was trained to
   (`strong_max_id`). Every model records its feature names (a
-  mismatch is refused), counts, metrics, α and the decision in words;
+  mismatch is refused: such a model ranks nothing, sets no bar, and is
+  retrained once at the next idle moment), counts, metrics, α and the decision in words;
   **rollback** re-activates the model active before it (or the rules).
 - **Auto-retrain** (`learning.tick`, once a minute from the server): when
   `retrain_min_strong` (10) new verdicts or `retrain_min_weak` (200) new
@@ -1370,8 +1381,8 @@ Contexts: `dock`, `track_detail`, `studio`, `parts` (Library → Parts),
 ### 5.14 Studio ratings
 
 A star given in Studio is an ordinary judgement (`pair_feedback`, §7). How the
-mashup was set up is **collected beside it and read by nothing yet**: no score,
-order or training label uses it. `POST /api/mashups/feedback` takes an optional
+mashup was set up is saved beside it, and read by one thing: training, which
+learns from what you changed (§5.8, `matcher/corrections.py`). `POST /api/mashups/feedback` takes an optional
 `mix` with a `rating`; both are written in one transaction, a malformed `mix`
 never costs the rating, and the answer's `mix_saved` says which happened.
 
@@ -1414,7 +1425,7 @@ their section indexes, or flags `sections_stale`, by the judgements' own rule.
 | `downloader/download.py` | SoundCloud-first download, verified YouTube fallback, re-verify |
 | `stems/` | `separate.py` (htdemucs, four sources + summed instrumental), `demucs_mps.py` (the same Demucs on the Mac's GPU) |
 | `analysis/` | `essentia_groups.py` (the analyser), `ml_models.py` (EffNet heads), `project.py` (payloads → `features`), `allin1_runner.py`, `structure.py` (the cut and per-section measurements), `phrases.py`, `hooks.py`, `quality.py`, `vocals.py`, `analyze.py` (shared tempo/key helpers), `decode.py`, `frames.py`, `registry.py` + `cache.py` (feature groups), `timeseries.py` (sidecars), `attributes.py`, `compare.py`, `threads.py` |
-| `matcher/` | `match.py`, `sections.py`, `section_score.py`, `original.py` (the bed against the vocal's own instrumental), `patterns.py`, `harmony.py`, `alignment.py`, `phrase_align.py`, `effort.py`, `recipe.py`, `plan.py`, `compat.py`, `dedup.py`, `features.py`, `model_scorer.py`, `learning.py` (labels, ranker, blend, shadow gate, tick), `term_report.py`, `segment_match.py`, `overlay.py` (the ghost-slot overlay: every landing of a placement, priced) |
+| `matcher/` | `match.py`, `sections.py`, `section_score.py`, `original.py` (the bed against the vocal's own instrumental), `patterns.py`, `harmony.py`, `alignment.py`, `phrase_align.py`, `effort.py`, `recipe.py`, `plan.py`, `compat.py`, `dedup.py`, `features.py`, `model_scorer.py`, `corrections.py` (what a Studio rating changed), `learning.py` (labels, ranker, blend, shadow gate, tick), `term_report.py`, `segment_match.py`, `overlay.py` (the ghost-slot overlay: every landing of a placement, priced) |
 | `render/` | `dsp.py`, `master.py`, `mixdown.py`, `session.py`, `exports.py` |
 | `frontend/src/` | `App.jsx`; `shell/` (`Sidebar` — the rail and `RETIRED_ROUTES`); `components/` (screens; `parts/` — the Library's Parts mode and its dock; `segments/` — the parts table and its filters; `AnalysisPanels.jsx` — the attribute picker, the analyser status; `pairs/pairModel.js`; `ui/primitives.jsx`); `hooks/`; `engine/` (`MashupEngine`, decode, grid); `api.js`, `events.js` (the pair-event buffer), `features.js` (what is switched off: exports), `why.js` (the Why bar), `studioMix.js` (what a Studio rating saves), `theme.js`, `attributes.js`; `public/soundtouch-processor.js` |
 | `scripts/` | `bench_one_pass.py` (one pass over a folder, per stage, and the once-per-track check), `bench_allin1_models.py` (ensemble vs a fold), `bench_demucs_device.py` (stem separation on the GPU against the CPU, on one song), `db_report.py` (what the database holds, read-only), `ingest_urls.py` (a library from a list of links), `fetch_essentia_models.py`, `synth_library.py` (a seeded synthetic library with planted drop-in pairs, no audio), `bench_scale.py` (scoring, listing and API cost at 2k / 5k / 10k tracks), `sim_learning.py` (a synthetic listener judging through the dock while the learning loop retrains: NDCG@10 against the rules), `bench_overlay.py` (the overlay's payload cached and uncached, and planted phrase starts against the originals), `sim_import.py` (a batch import replayed on measured stage times: time to the first Drop-in pair, arrival order against partner-aware), `timing_gate_share.py` (the share of section pairings passing the timing gate at 25 / 40 / 60 ms, and stored phrase starts against hand marks; read-only), `storage_report.py` (disk per kind and per track, measured, and projected to another size), `dedup_report.py` (how the EffNet duplicate check splits a library; read-only) |
@@ -1557,8 +1568,8 @@ their section indexes, or flags `sections_stale`, by the judgements' own rule.
   are written in the judgement's own transaction, marked when it is taken back
   and moved with it on a re-cut, never edited or deleted. Their names are
   stored, so add to `models.STUDIO_LANE_SETTINGS`, never rename one
-  (`studioMix.js` is pinned to it), and nothing in `matcher/` reads them until
-  the owner says so.
+  (`studioMix.js` is pinned to it), and `matcher/corrections.py` is their one reader in `matcher/`: it feeds
+  training only, never a rule score, and never writes.
 - **`origin_url` / `origin_duration_secs` are write-once** (only
   `set_song_origin` rewrites them); the substitute check reads
   `origin_duration_secs`, never `duration_secs`.
@@ -1662,9 +1673,12 @@ their section indexes, or flags `sections_stale`, by the judgements' own rule.
   Every activation re-blends the stored table; the Segments fingerprint
   includes the active model.
 - **Training reads `verdict`** (`STRONG_LABELS`), never `rating`.
-- **`pair_features` grows at the end only** (`FEATURE_NAMES`); its row terms
-  are read off the scored row (stored or live), never re-derived, and the
-  Drop-in feature is `compat.dropin` itself.
+- **`pair_features` holds no section name**, one-hot or as `score_label`
+  (§7, *Section names never rank a pair*). A new feature goes at the end of
+  `FEATURE_NAMES`; any change to the list retires the active model until the
+  next retrain, which `retrain_due` asks for once. Its row terms are read off
+  the scored row (stored, live, or priced as heard in Studio), never
+  re-derived, and the Drop-in feature is `compat.dropin` itself.
 - **The retrain never runs beside the pipeline.** `learning.pipeline_idle`
   is the gate; a new job kind that means "the machine is busy" goes in
   `learning._BUSY_KINDS`.

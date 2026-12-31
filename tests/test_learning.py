@@ -82,21 +82,23 @@ def scored(scored_db, tmp_path, monkeypatch):
 
 def _judge(m, learning, n=40, seed=3):
     """Verdicts with a pattern a model can find and the rule does not have:
-    breakdown beds are loved, the rest mostly not."""
+    beds as loud as the vocal's own section are loved, the rest mostly not
+    (score_energy_match, stored at weight 0)."""
     import random
     rng = random.Random(seed)
     conn = m.get_conn()
     rows = conn.execute(
         "SELECT vocal_song_id, inst_song_id, vocal_section_idx, inst_section_idx, "
-        "inst_section_label FROM mashup_candidates "
+        "score_energy_match FROM mashup_candidates "
         "WHERE combo_type='vocal_over_instrumental' ORDER BY id").fetchall()
     conn.close()
     rng.shuffle(rows)
-    bd = [r for r in rows if r[4] == "breakdown"][: n // 2]
-    other = [r for r in rows if r[4] != "breakdown"][: n - len(bd)]
+    line = sorted(r[4] or 0.0 for r in rows)[int(len(rows) * 0.8)]
+    bd = [r for r in rows if (r[4] or 0.0) > line][: n // 2]
+    other = [r for r in rows if (r[4] or 0.0) <= line][: n - len(bd)]
     for r in bd + other:
         m.upsert_pair_feedback(r[0], r[1], None, vocal_section=r[2], inst_section=r[3],
-                               rating=5 if r[4] == "breakdown" else
+                               rating=5 if (r[4] or 0.0) > line else
                                (1 if rng.random() < 0.85 else 4))
     return bd + other
 
@@ -391,15 +393,16 @@ def mashups_key(r):
 
 # ── features ─────────────────────────────────────────────────────────────────
 
-def test_the_feature_vector_only_grew_at_the_end():
+def test_the_feature_vector_keeps_its_order_and_holds_no_section_name():
     from matcher.features import FEATURE_NAMES, ROW_FEATURE_NAMES, pair_features
     assert FEATURE_NAMES[-len(ROW_FEATURE_NAMES):] == ROW_FEATURE_NAMES
     assert FEATURE_NAMES[:4] == ["bpm_score", "key_score", "energy_score", "timbre_score"]
     assert FEATURE_NAMES[len(FEATURE_NAMES) - len(ROW_FEATURE_NAMES) - 1] == "surprise_timbre"
     for name in ("score_slot", "slot_occupancy", "slot_phrase_match", "slot_register",
                  "score_window", "dropin", "score_timing", "score_effort", "rule_score",
-                 "bed_label_breakdown"):
+                 "score_original", "original_notes"):
         assert name in ROW_FEATURE_NAMES
+    assert not [n for n in FEATURE_NAMES if "label" in n]
     # No row: unmeasured terms are neutral, never zero, and flagged unknown.
     f = pair_features({}, {}, [], [])
     assert f["row_known"] == 0.0 and f["score_slot"] == 0.5 and f["dropin"] == 0.0
