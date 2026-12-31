@@ -339,11 +339,13 @@ ORIGINAL_CEILING = 1.0
 
 def slot_fit(fit: float, slot: Optional[float], weight: float,
              original: Optional[float] = None, original_weight: float = 0.0) -> float:
-    """A timed section fit with the slot and the original match blended in, each
-    at its own share; SLOT_TYPICAL and ORIGINAL_TYPICAL stand in where a
-    pairing has none. The one copy of that blend."""
-    out = (max(0.0, 1.0 - weight - original_weight) * fit
-           + weight * (SLOT_TYPICAL if slot is None else slot))
+    """A timed section fit with the slot blended in at its share, then the
+    original match at its share of the whole, so weighing the original never
+    changes how the other two stand against each other. SLOT_TYPICAL and
+    ORIGINAL_TYPICAL stand in where a pairing has none. The one copy of that
+    blend."""
+    out = (1.0 - weight) * fit + weight * (SLOT_TYPICAL if slot is None else slot)
     if original_weight:
-        out += original_weight * (ORIGINAL_TYPICAL if original is None else original)
+        out = ((1.0 - original_weight) * out
+               + original_weight * (ORIGINAL_TYPICAL if original is None else original))
     return out

@@ -907,8 +907,8 @@ or 8 or 16 bars in (`phrase_align.LANDING_BARS`), tried best first and still
 subject to the timing gate. The first bar keeps its place unless another beats
 it by `LANDING_MARGIN`.
 
-It takes `original_weight` (0.32) of the pairing's fit, beside the slot, in
-one blend (`sections.placed_fit` → `section_score.slot_fit`), and sets the
+It takes `original_weight` (0.32) of the pairing's fit, the timed fit and the
+slot sharing the rest as they would without it, in one blend (`sections.placed_fit` → `section_score.slot_fit`), and sets the
 order a vocal section's beds are tried in. A pair that cannot be compared
 stores `NULL` and takes `ORIGINAL_TYPICAL` (0.50). The bars (`song_bars`, about
 5 KB a song) are averaged from the frame sidecars the first time a song is
@@ -2154,6 +2154,39 @@ vocal and the gate on a short phrase over a long bed all stopped counting:
 It takes about a quarter longer: twice as many bed sections are placed per
 vocal section (`TIMED_CANDIDATES` 8), since most now tie on the fit. Re-run
 Score library after upgrading; until then no pair is tagged Drop-in.
+
+**The original match** (§5.7; 2026-12-31, the same VM). No pop audio: the
+songs are a synthetic library of 387 whose chords and bass, bar by
+bar, are real music — 166 pairs of Bach chorales that set the **same hymn tune**
+to a different accompaniment, each moved to a random key. One setting's vocal
+over the other's accompaniment is a pair known to work, so its rank says
+whether the scorer can hear it. "Badly cut" starts 40 % of the sections one to
+seven bars off their phrase, as an automatic cut does.
+
+| | Without it (weight 0) | With it, badly cut | With it, cut cleanly |
+|---|---|---|---|
+| The proven partner's median rank for its vocal | 109 | 39 | 29 |
+| In the vocal's top five · top ten | 5 % · 8 % | 27 % · 31 % | 32 % · 37 % |
+| Transposed to the right key | 36 % | 91 % | 89 % |
+| Landing on the right bar | — | 90 % | — |
+
+The prototype's target (median 27, 39 % in the top ten, 91 % right key) is
+narrowly missed. On two plain 300-track synthetic libraries with a bar table per
+song (no real music, so only the balance and the cost are of interest):
+
+| | Without it | With it | Share possible |
+|---|---|---|---|
+| Beds nobody sang over, in the top 500 | 22.8 % · 1.6 % | 41.0 % · 30.4 % | 25 % |
+| Choruses among those 500 beds | 40 % · 66 % | 31 % · 39 % | 39 % |
+| Score library | 112 s · 91 s | 149 s · 127 s | |
+
+The second library plants ten drop-ins, each on a sung chorus with its bands
+cleared for the vocal, so those choruses crowd its top without the comparison.
+Score library takes 1.3 to 1.4 times as long, and up to twice as long where
+the row cap prunes it (130 tracks, 800 rows: 7.6 s to 15.0 s; 13.6 s to 24.2 s
+with each track's reserve). The first run after upgrading also averages each
+song's stored frames into its bars, once (about 7 ms and 5 KB a song). Re-run
+Score library after upgrading.
 
 ## 9. Open work
 
