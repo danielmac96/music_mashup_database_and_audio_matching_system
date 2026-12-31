@@ -347,6 +347,18 @@ def current_keep_analysis_stems() -> bool:
     return str(raw).strip().lower() not in ("0", "false", "off", "no")
 
 
+def current_analysis_processes() -> bool:
+    """Run Essentia in its own processes (analysis/essentia_pool.py). On: it
+    holds Python's lock while it works, so analyses on threads take turns.
+    Off saves the memory of the extra processes."""
+    raw = os.environ.get("MASHUP_ANALYSIS_PROCESSES")
+    if raw is None:
+        raw = _load_settings().get("analysis_processes")
+    if raw is None or str(raw).strip() == "":
+        return True
+    return str(raw).strip().lower() in ("1", "true", "on", "yes")
+
+
 def current_keep_frames() -> bool:
     """Keep the per-frame analysis matrices (analysis/timeseries.py) as .npz
     sidecars. On, because they are what makes a re-cut, the Segments screen and
@@ -462,10 +474,8 @@ STEM_WORKERS     = _resolve_int("MASHUP_STEM_WORKERS", "stem_workers", PIPELINE_
 ANALYSIS_WORKERS = _resolve_int("MASHUP_ANALYSIS_WORKERS", "analysis_workers", 2)
 ENRICH_WORKERS   = _resolve_int("MASHUP_ENRICH_WORKERS", "enrich_workers", 5)
 # The quick tier (readme §9, phase 3): the full mix analysed and segmented right
-# after download, while the track waits for Demucs. Threads, not processes:
-# librosa/numpy release the GIL (3 analyses on 3 threads ran 2.2× faster than
-# in sequence on 4 cores, measured), so a process pool would buy little and
-# cost the shared decode cache.
+# after download, while the track waits for Demucs. The workers are threads;
+# Essentia itself runs in processes beside them (analysis/essentia_pool.py).
 QUICK_WORKERS    = _resolve_int("MASHUP_QUICK_WORKERS", "quick_workers", 2)
 # allin1 (beats, downbeats, labelled sections): one torch model held per worker.
 ALLIN1_WORKERS   = _resolve_int("MASHUP_ALLIN1_WORKERS", "allin1_workers", 1)

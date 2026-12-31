@@ -798,6 +798,32 @@ def runnable_steps(steps: tuple) -> tuple:
     return steps if ml_models.ensure_models() else tuple(s for s in steps if s != "effnet")
 
 
+def compute_steps(path, todo, frames_out: Optional[dict] = None,
+                  on_progress: Optional[Callable] = None) -> dict:
+    """Decode one file and run ``todo`` on it: no cache, no database, so it can
+    run in a child process (analysis/essentia_pool.py). ``steps`` holds
+    (step, payload or None, ms) in order; ``failed`` the steps that raised."""
+    if on_progress:
+        on_progress(None, "Essentia: decoding…")
+    t0 = time.perf_counter()
+    sig = load_signals(Path(path))
+    result = {"load_ms": (time.perf_counter() - t0) * 1000.0,
+              "audio_secs": sig.secs, "steps": [], "failed": []}
+    runners = _runners(frames_out)
+    for step in todo:
+        if on_progress:
+            on_progress(None, f"Essentia: {step}…")
+        t0 = time.perf_counter()
+        try:
+            payload = runners[step](sig)
+        except Exception:  # noqa: BLE001 — one group must not take the rest down
+            log.exception("essentia %s failed for %s", step, Path(path).name)
+            result["failed"].append(step)
+            payload = None
+        result["steps"].append((step, payload, (time.perf_counter() - t0) * 1000.0))
+    return result
+
+
 def analyze_file_essentia(path: Path, cache=None, timings: Optional[dict] = None,
                           on_progress: Optional[Callable] = None,
                           extra_steps: tuple = (),
@@ -848,27 +874,18 @@ def analyze_file_essentia(path: Path, cache=None, timings: Optional[dict] = None
     if not todo:
         return out
 
-    if on_progress:
-        on_progress(None, "Essentia: decoding…")
-    t0 = time.perf_counter()
-    sig = load_signals(Path(path))
-    if timings is not None:
-        timings["load"] = (time.perf_counter() - t0) * 1000.0
-        timings["audio_secs"] = sig.secs
-
-    runners = _runners(frames_out)
-    failed: List[str] = []
-    for step in todo:
+    from analysis import essentia_pool
+    done = None
+    if essentia_pool.enabled():
         if on_progress:
-            on_progress(None, f"Essentia: {step}…")
-        t0 = time.perf_counter()
-        try:
-            payload = runners[step](sig)
-        except Exception:  # noqa: BLE001 — one group must not take the rest down
-            log.exception("essentia %s failed for %s", step, Path(path).name)
-            failed.append(step)
-            payload = None
-        ms = (time.perf_counter() - t0) * 1000.0
+            on_progress(None, f"Essentia: measuring {Path(path).stem}…")
+        done = essentia_pool.run(path, tuple(todo), frames_out)
+    if done is None:
+        done = compute_steps(path, todo, frames_out, on_progress)
+    if timings is not None:
+        timings["load"] = done["load_ms"]
+        timings["audio_secs"] = done["audio_secs"]
+    for step, payload, ms in done["steps"]:
         if payload is not None:
             out[step] = payload
             if cache is not None:
@@ -876,5 +893,5 @@ def analyze_file_essentia(path: Path, cache=None, timings: Optional[dict] = None
         if timings is not None:
             timings[step] = ms
     if timings is not None:
-        timings["failed_steps"] = failed
+        timings["failed_steps"] = done["failed"]
     return out

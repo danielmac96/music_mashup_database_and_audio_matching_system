@@ -35,6 +35,9 @@ def _essentia_importable() -> bool:
 @pytest.fixture(autouse=True)
 def _suite_defaults(request, monkeypatch):
     monkeypatch.setenv("MASHUP_ESSENTIA_MODEL_FETCH", "0")
+    # Essentia stays in this process: a child would not see a test's stand-ins.
+    # tests/test_essentia_pool.py turns the processes on.
+    monkeypatch.setenv("MASHUP_ANALYSIS_PROCESSES", "0")
     # The preview's reachability check (ingest/errors.reachable) stays offline.
     monkeypatch.setenv("MASHUP_REACH_CHECK", "0")
     # Renders keep the phase vocoder under test (exact, ffmpeg-independent);

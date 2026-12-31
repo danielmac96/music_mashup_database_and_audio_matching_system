@@ -454,9 +454,12 @@ def _analyze_stems(song_id: int, stem_paths: dict, stem_types, on_progress: Prog
     cache without being decoded. The row written is the same either way."""
     from analysis.threads import cap_analysis_threads, hold
     cap = cap_analysis_threads()    # analysis/threads.py: per-worker BLAS cap
+    from analysis import timeseries
     from analysis.cache import cached, content_hash
     from analysis.project import (core_from_essentia, essentia_core_complete,
                                   extras_from_essentia)
+    from config import current_keep_frames
+    from database import alignment
     from database.models import set_stem_content_hash, update_features_extras
 
     require_analyzer()
@@ -467,23 +470,21 @@ def _analyze_stems(song_id: int, stem_paths: dict, stem_types, on_progress: Prog
     mix_ess: dict = {}
     with _STAGE_GATES[gate], hold(cap, gate), _timed(stage_grp, song_id,
                                                      analyzer="essentia") as stage_info:
-        for stem_type in stem_types:
-            fp = stem_paths.get(stem_type, "")
-            path = Path(fp) if fp else None
-            if not path or not path.exists():
-                continue
+        present = [(t, Path(stem_paths[t])) for t in stem_types
+                   if stem_paths.get(t) and Path(stem_paths[t]).exists()]
+
+        def _measure(item: tuple) -> tuple:
+            """What Essentia measures on one stem: its payloads, whether they
+            were all cached, its frames, and the pipeline and key they are
+            filed under."""
+            stem_type, path = item
             if on_progress:
                 on_progress(None, f"Analysing {stem_type} stem…")
             key = content_hash(path)
             if key:
                 set_stem_content_hash(song_id, stem_type, key)
 
-            tonal_only = stem_type in _TONAL_ONLY_STEMS
             frames_out: Optional[dict] = None
-            from analysis import timeseries
-            from config import current_keep_frames
-            from database import alignment
-
             pipeline = alignment.live_pipeline(song_id)
             # The quick tier keeps the mix's frames too: they depend on the mix
             # alone, so the full analysis then serves tonal and spectral from
@@ -516,6 +517,24 @@ def _analyze_stems(song_id: int, stem_paths: dict, stem_types, on_progress: Prog
             ess, ess_cached = _run_essentia(
                 song_id, stem_type, path, key, on_progress, extra,
                 frames_out=frames_out, force_steps=force, only_steps=only)
+            return ess, ess_cached, frames_out, pipeline, key
+
+        # Measured side by side when Essentia has processes to run in and this
+        # worker holds the cores for it; written below one at a time, in order,
+        # because a stem's row takes the mix's tempo and key.
+        from analysis import essentia_pool
+        at_once = min(len(present), essentia_pool.stems_at_once())
+        if at_once > 1:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(at_once) as ex:
+                measured = list(ex.map(_measure, present))
+        else:
+            measured = map(_measure, present)
+
+        for (stem_type, path), (ess, ess_cached, frames_out, pipeline, key) in zip(
+                present, measured):
+            tonal_only = stem_type in _TONAL_ONLY_STEMS
+            stem_steps = _STEM_STEPS.get(stem_type)
             if stem_type == "full":
                 mix_ess = ess or {}
             fully_cached = fully_cached and ess_cached

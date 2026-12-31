@@ -213,8 +213,15 @@ React (Vite) ──fetch /api/*──► FastAPI routers ──► database/mode
   *useful* pair lands first, not just the first pair. An upload that calls
   itself an **instrumental** (its title or tags, `ingest/fit_hints.parse`)
   has no vocal to drop in, so only the pairs where it is the bed count.
-- **Threads, not processes, on one core budget.** librosa/numpy/Essentia
-  release the GIL, and threads share the decode cache. Each analysis worker
+- **Worker threads, with Essentia in processes beside them, on one core
+  budget.** Essentia holds Python's lock while it works, so on threads
+  analyses took turns; it runs in child processes instead
+  (`analysis/essentia_pool.py`), handed a file and a list of steps, never the
+  database. When a worker holds more than one core, one song's stems are
+  measured side by side too. A child that dies is replaced and its file
+  measured in the server; children are let go after five idle minutes.
+  librosa and numpy release the lock and stay on threads, which share the
+  decode cache. Each analysis worker
   caps its BLAS/OpenMP pools at cores ÷ workers, EffNet's TensorFlow at the
   same (`TF_NUM_INTRAOP_THREADS`), the Demucs subprocess at `DEMUCS_THREADS`
   (cores − 1), allin1's torch at `ALLIN1_THREADS` — and every one of them
@@ -535,6 +542,7 @@ Resolution order: **environment variable > `settings.json` > default.**
 | Demucs threads | `MASHUP_DEMUCS_THREADS` | `demucs_threads` | cores − 1, at most 2 on the Mac's GPU (taken from the one core budget, §2; over the cores is clamped, with a warning) |
 | EffNet (TensorFlow) threads | `TF_NUM_INTRAOP_THREADS` / `TF_NUM_INTEROP_THREADS` | — | one analysis worker's cap / `1` (set before the first model loads unless already in the environment) |
 | Hook clips pre-cut for the library's best N pairs | `MASHUP_HOOK_WARM_TOP_N` | `hook_warm_top_n` | `2000` (0 pre-cuts every track) |
+| Essentia in its own processes | `MASHUP_ANALYSIS_PROCESSES` | `analysis_processes` | on (off: analyses take turns, and the extra processes' memory is saved) |
 | Feature cache | `MASHUP_ANALYSIS_CACHE` | `analysis_cache` | on |
 | Essentia key profile / rhythm method | `MASHUP_ESSENTIA_KEY_PROFILE` / `MASHUP_ESSENTIA_RHYTHM` | `essentia_key_profile` / `essentia_rhythm_method` | `edma` / `degara` |
 | Essentia model downloads | `MASHUP_ESSENTIA_MODEL_FETCH` | — | on (`0` never downloads) |
@@ -1430,7 +1438,7 @@ their section indexes, or flags `sections_stale`, by the judgements' own rule.
 | `ingest/` | `soundcloud.py` (yt-dlp metadata + search), `soundcloud_api.py` (**frozen** v2 resolver), `soundcloud_browse.py`, `soundcloud_recommend.py`, `match_score.py`, `sources.py`, `fit_hints.py`, `errors.py` |
 | `downloader/download.py` | SoundCloud-first download, verified YouTube fallback, re-verify |
 | `stems/` | `separate.py` (htdemucs, four sources + summed instrumental), `demucs_mps.py` (the same Demucs on the Mac's GPU) |
-| `analysis/` | `essentia_groups.py` (the analyser), `ml_models.py` (EffNet heads), `project.py` (payloads → `features`), `allin1_runner.py`, `structure.py` (the cut and per-section measurements), `phrases.py`, `hooks.py`, `quality.py`, `vocals.py`, `analyze.py` (shared tempo/key helpers), `decode.py`, `frames.py`, `registry.py` + `cache.py` (feature groups), `timeseries.py` (sidecars), `attributes.py`, `compare.py`, `threads.py` |
+| `analysis/` | `essentia_groups.py` (the analyser), `ml_models.py` (EffNet heads), `project.py` (payloads → `features`), `allin1_runner.py`, `structure.py` (the cut and per-section measurements), `phrases.py`, `hooks.py`, `quality.py`, `vocals.py`, `analyze.py` (shared tempo/key helpers), `decode.py`, `frames.py`, `registry.py` + `cache.py` (feature groups), `timeseries.py` (sidecars), `essentia_pool.py` (Essentia's child processes), `attributes.py`, `compare.py`, `threads.py` |
 | `matcher/` | `match.py`, `sections.py`, `section_score.py`, `original.py` (the bed against the vocal's own instrumental), `patterns.py`, `harmony.py`, `alignment.py`, `phrase_align.py`, `effort.py`, `recipe.py`, `plan.py`, `compat.py`, `dedup.py`, `features.py`, `model_scorer.py`, `corrections.py` (what a Studio rating changed), `learning.py` (labels, ranker, blend, shadow gate, tick), `term_report.py`, `segment_match.py`, `overlay.py` (the ghost-slot overlay: every landing of a placement, priced) |
 | `render/` | `dsp.py`, `master.py`, `mixdown.py`, `session.py`, `exports.py` |
 | `frontend/src/` | `App.jsx`; `shell/` (`Sidebar` — the rail and `RETIRED_ROUTES`); `components/` (screens; `parts/` — the Library's Parts mode and its dock; `segments/` — the parts table and its filters; `AnalysisPanels.jsx` — the attribute picker, the analyser status; `pairs/pairModel.js`; `ui/primitives.jsx`); `hooks/`; `engine/` (`MashupEngine`, decode, grid); `api.js`, `events.js` (the pair-event buffer), `features.js` (what is switched off: exports), `why.js` (the Why bar), `studioMix.js` (what a Studio rating saves), `theme.js`, `attributes.js`; `public/soundtouch-processor.js` |
@@ -1873,6 +1881,11 @@ their section indexes, or flags `sections_stale`, by the judgements' own rule.
   (`stem_priority.promote_for_stems`): a job not at `PRIORITY_INGEST` — a
   button, a selection, a backfill — is left alone, and the bands stay
   strictly between `PRIORITY_PREFETCH` and `PRIORITY_INGEST`.
+- **A child process measures and nothing else** (`analysis/essentia_pool.py`).
+  `essentia_groups.compute_steps` opens no database and reads no cache; the
+  parent looks up, stores and writes. A child inherits the environment and
+  `settings.json`, not anything changed in the server's memory, so whatever a
+  group reads must come from one of those or be passed in.
 - **An allin1 skip never costs a usable section**
   (`stages.allin1_cannot_help`): skip only when both playback stems are
   measured and both are under `stem_quality_min`; unmeasured is never bad.
@@ -2164,6 +2177,14 @@ instrumentals). It is the 30 % bar of criterion 5.1 that is missed. A real
 import with fewer fits for the library, or a library where Drop-ins are
 rarer, is where it should show; `sim_import.py` on a real library's
 `analysis_runs` says.
+
+**Analyses side by side** (§2; 2026-12-30, a 4-core VM, one synthetic 220 s
+song under four sets of bytes, real Essentia without the tag models): quick
+look, analysis and first cut of 4 songs at the default worker counts took
+67.2 s on threads and 34.7 s with Essentia in processes, the children's start
+included; every `features`, `sections` and `analysis_frames` value identical;
+peak memory 1,981 against 2,410 MB. The tag models add to that in each child
+that loads them, and more cores allow more children: neither is measured yet.
 
 **The closing bar line** (§5.7; 2026-11-20, the same VM; a fresh 300-track
 synthetic library, seed 7, unscored — `timing_gate_share.py --pairs 3000`
