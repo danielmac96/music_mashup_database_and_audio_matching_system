@@ -1,3 +1,4 @@
+import { EXPORTS_ON } from "../../features";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { track as trackEvent } from "../../events";
@@ -317,8 +318,10 @@ export function OverlayPanel({ track, role, player, ratings, onStudio }) {
                 <span className="grow" />
                 <button className="ui-btn" onClick={studio}
                   title="Open in Studio at this placement (⏎)">◫ Open in Studio</button>
+                {EXPORTS_ON && (
                 <button className="ui-btn" onClick={flExport}
                   title="Export an FL Studio session at this placement">⤓ FL export</button>
+                )}
               </div>
             </>
           )}
