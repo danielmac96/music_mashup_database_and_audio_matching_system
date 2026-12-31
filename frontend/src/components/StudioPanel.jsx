@@ -231,6 +231,7 @@ export function StudioPanel({
   trimOf, syncRateFor, onExtend, onSection, onWhole, cross, setCross,
   buildRating, onRateBuild, onSaveSnapshot, snapshots = [], onLoadSnapshot = () => {},
   onDeleteSnapshot = () => {}, onNextPair = null, onAppendNext = null,
+  nextFrom = "the pair list",
   pairNote = null, height, onResizeStart, onFit,
 }) {
   const [noteDraft, setNoteDraft] = useState(null);
@@ -301,7 +302,7 @@ export function StudioPanel({
             <div className="snap-list">
               {snapshots.map((sn) => (
                 <div key={sn.at} className="snap-row">
-                  <button className="snap-load" title="Load this arrangement (the current one is snapshotted first)"
+                  <button className="snap-load" title="Load this arrangement (an edited one on the timeline is kept first)"
                     onClick={() => { onLoadSnapshot(sn); setShowSnaps(false); }}>
                     <span className="snap-name">{sn.name}</span>
                     <span className="snap-meta mono">{(sn.lanes || []).length} lanes
@@ -315,10 +316,11 @@ export function StudioPanel({
           )}
           <div className="sp-row">
             <button className="ui-btn" onClick={onAppendNext || undefined} disabled={!onAppendNext}
-              title="Lay the dock's next pair AFTER this arrangement, to hear the transition">Append next ⇥</button>
+              title={`Lay the next pair from ${nextFrom} AFTER this arrangement, to hear the transition`}>Append next ⇥</button>
           </div>
           <button className="btn-primary sp-next" onClick={onNextPair || undefined} disabled={!onNextPair}
-            title={onNextPair ? "Open the next pair from the dock (⏎)" : "No next pair — open the dock on a list first"}>
+            title={onNextPair ? `Open the next pair from ${nextFrom} (⏎); an edited mix is kept in Snapshots`
+              : "No next pair — open the dock on a list first"}>
             Next pair ⏎</button>
         </aside>
       </div>

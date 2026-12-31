@@ -472,7 +472,12 @@ the highlight to try another moment, drag the highlight's edges on the ruler
 (or shift-drag a new one), press **L** to play the songs through and L again to
 loop the part. Clicking the ruler outside the highlight plays from there. A
 clip can still be trimmed by its edges, and **whole song** brings it back;
-**Append next** trims what is laid to its highlight so the next pair can follow. Each lane has tempo,
+**Append next** trims what is laid to its highlight so the next pair can follow.
+**The newest pair you
+open takes the timeline**; if the one before it was edited it goes to
+**Snapshots** first (the 10 latest, counted apart from your own 20), with **Go
+back to it** on the message. **Next pair** and **Append next** follow the list
+the pair came from: Find a match's suggestions, or the dock. Each lane has tempo,
 pitch, offset, gain, a three-band EQ, a duck under the vocal, fades and cuts,
 with grey ticks at the suggestion.
 
