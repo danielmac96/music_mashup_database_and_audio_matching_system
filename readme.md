@@ -51,7 +51,10 @@ settings — lives in `./data`.
 - **The image bakes the frontend in.** A code change is not visible until you
   rebuild; `pull_policy: build` makes a plain `up` rebuild. `COPY . .` builds
   the working tree, so untracked files ship too.
-- **Starting a fresh library** = an empty `./data` (move the old one aside).
+- **Starting a fresh library** = an empty `./data` (move the old one aside,
+  e.g. to `data_old_20261120/`). `.gitignore` keeps such folders (`data_*`,
+  `audio_*`, `*_old`, `old_*`, `*backup*` at the repo root), every `*.db`
+  and audio files out of git, because the repo is public.
   A database made by a build older than the one-pass pipeline (schema version
   1–6) is refused with a "start a fresh library" message; it is not migrated.
 - Model weights download on first use: Demucs (~400 MB), Essentia's genre/mood

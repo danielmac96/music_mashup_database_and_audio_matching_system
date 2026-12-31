@@ -59,3 +59,57 @@ graphify-out/
 
 # Personal Claude Code permissions
 .claude/settings.local.json
+
+# Old or moved-aside libraries. Starting a fresh library means moving ./data
+# (or ./audio and mashup.db) aside, e.g. to data_old_20261120/. Those copies
+# hold your music, stems and database, and this repo is public, so a
+# `git add .` must never pick them up.
+/data_*/
+/data-*/
+/data.*/
+/data[0-9]*/
+/data */
+/audio_*/
+/audio-*/
+/audio.*/
+/audio[0-9]*/
+/audio */
+/old/
+/old_*/
+/old-*/
+/*_old/
+/*_old_*/
+/*-old/
+/*-old-*/
+/*backup*/
+/*_bak/
+
+# Databases and their backups, wherever they sit (the live one is mashup.db)
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.db.*
+*.sqlite
+*.sqlite3
+*.bak
+
+# Audio, FL Studio projects and model weights: never source files here
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.aac
+*.aif
+*.aiff
+*.ogg
+*.opus
+*.flp
+*.npz
+
+# More runtime folders when data_dir is the repo root
+/exports/
+/bench/
+/essentia_models/
+/allin1_models/
+/mac_gpu_env/
