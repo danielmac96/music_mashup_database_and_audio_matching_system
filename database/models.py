@@ -2393,7 +2393,7 @@ def get_candidates_enriched(combo_type: str = "", min_score: float = 0.0,
     spending them on rows the model is already confident about buys nothing;
     the uncertain ones are where a verdict carries the most information.
 
-    It can also be one of SECTION_TERM_ORDERS — label / duration / voice /
+    It can also be one of SECTION_TERM_ORDERS — duration / voice /
     phrase — which ranks by that one section term. This runs in SQL for the
     same reason the filters do: re-sorting the page the server already
     truncated by score would rank a page, not a library.
