@@ -236,6 +236,30 @@ def test_another_section_opens_from_the_suggested_pairing_too(app):
         assert "section" in got["changed"] and got["inst_section"] == 2, opened
 
 
+def test_a_suggestion_rated_as_suggested_since_opens_as_suggested(app):
+    client, _ = app
+    _rate(client, 5, vs=0, bs=2, mix=_mix())                # moved off (0, 1) to (0, 2)
+    assert _as_rated(client, 0, 1)["inst_section"] == 2
+    _rate(client, 3, mix=_as_suggested())                   # then (0, 1) as it came
+    assert _as_rated(client, 0, 1) is None
+    # The pairing you moved to still opens the way you rated it.
+    assert _as_rated(client, 0, 2)["inst_section"] == 2
+
+
+def test_a_suggestion_rated_in_the_pair_list_since_opens_as_suggested(app):
+    client, m = app
+    _rate(client, 5, vs=0, bs=2, mix=_mix())
+    conn = m.get_conn(m.DB_PATH)
+    for table in ("studio_ratings", "pair_feedback"):          # rated a minute ago
+        conn.execute(f"UPDATE {table} SET created_at = datetime('now', '-1 minute')")
+    conn.commit()
+    conn.close()
+    assert _as_rated(client, 0, 1)["inst_section"] == 2
+    _rate(client, 2)                                        # the suggestion, in the pair list
+    assert _as_rated(client, 0, 1) is None
+    assert _as_rated(client, 0, 2)["inst_section"] == 2
+
+
 def test_a_cleared_or_later_rating_opens_as_suggested(app):
     client, _ = app
     _rate(client, 5, mix=_mix())

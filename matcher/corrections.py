@@ -147,6 +147,20 @@ def as_rated(conn, vocal_song_id: int, inst_song_id: int,
     if best is None:
         return None
     row, c = best
+    if opened is not None and opened != c.key:
+        # Opened at the suggestion you moved away from: a judgement of that
+        # pairing given since (a star in Studio as suggested, or in the pair
+        # list) describes it as suggested, so the older correction yields.
+        later = newest.get(opened)
+        if later is not None and later[0]["id"] > row["id"]:
+            return None
+        judged = conn.execute(
+            """SELECT created_at FROM pair_feedback
+               WHERE vocal_song_id = ? AND inst_song_id = ?
+                 AND vocal_section IS ? AND inst_section IS ?""", opened).fetchone()
+        if judged is not None and judged[0] is not None and row["created_at"] is not None \
+                and judged[0] > row["created_at"]:
+            return None
     mix = row["mix"]
     lanes = {l.get("role"): l for l in reversed(mix.get("lanes") or [])}
     vocal = lanes["vocal"].get("final") or {}

@@ -1458,7 +1458,9 @@ their section indexes, or flags `sections_stale`, by the judgements' own rule.
 inst_song_id=&vocal_section=&inst_section=`, `corrections.as_rated`): the newest
 standing correction of the song pair — the same ratings and the same "what
 changed" as training reads (§5.8) — whose heard or suggested pairing is the one
-being opened, or `as_rated: null`. It answers the two sections heard, the
+being opened, or `as_rated: null`; opened at the suggestion it moved away from,
+it yields to any judgement of that pairing given since (a Studio star as
+suggested, or one in the pair list). It answers the two sections heard, the
 suggested ones, the star, `changed` (`key`, `bar`, `section`), both lanes' final
 semitones, the timing's `vocal_sec` / `bed_sec`, and the vocal's heard stretch.
 Studio lays the suggestion first, then (`studioMix.asRatedPlacement`) keeps the
