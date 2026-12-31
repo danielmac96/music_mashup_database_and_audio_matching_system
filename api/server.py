@@ -160,13 +160,13 @@ def health_deps() -> dict:
         # missing, so that machine can run the app but not analyse.
         {"name": "essentia", "ok": _importable("essentia"),
          "detail": "the analyser: BPM/key/loudness/timbre + ML tags "
-                   "(Docker/WSL2 — requirements-essentia.txt)",
+                   "(pip install -r requirements-essentia.txt; Windows needs Docker/WSL2)",
          "required": True},
         # The section engine. Without it every track is cut by the Essentia
         # fallback (readme §5.5), so it is not required to run.
         {"name": "allin1", "ok": _importable("allin1"),
          "detail": "beats, downbeats and labelled sections "
-                   "(Docker — requirements-allin1.txt; without it the fallback cut runs)",
+                   "(requirements-allin1.txt; without it the fallback cut runs)",
          "required": False},
         {"name": "rubberband", "ok": _ffmpeg_has_filter("rubberband"),
          "detail": "ffmpeg's Rubber Band filter for export time-stretch (optional)",

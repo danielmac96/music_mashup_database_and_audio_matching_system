@@ -64,7 +64,7 @@ Prerequisites: **ffmpeg + ffprobe on PATH**, **Python 3.11/3.12**, **Node 18+**.
 
 ```bash
 pip install -r requirements.txt
-pip install -r requirements-essentia.txt          # Linux/macOS only (see below)
+pip install -r requirements-essentia.txt          # Linux, or a Mac with Apple Silicon (see below)
 cd frontend && npm install && npm run build && cd ..
 uvicorn api.server:app                            # http://localhost:8000
 ```
@@ -74,9 +74,14 @@ On Windows use the venv's interpreter (`.\.venv\Scripts\python.exe -m pip …`,
 
 - **The stack is pinned to numpy < 2** (Demucs, librosa 0.10, torch 2.5.1).
   Essentia 2.1b6.dev1389 resolves against those pins.
+- **On a Mac, run natively, not in Docker**: a container cannot use the Mac's
+  GPU, and Essentia has no Linux arm64 wheel, so the container cannot analyse
+  either. Native needs Apple Silicon and macOS 15 or newer (Essentia's arm64
+  wheel; torch 2.5.1 has none for Intel Macs).
 - **Essentia has no Windows wheels.** Native Windows runs the app but cannot
-  analyse: every analysis fails with "needs Docker or WSL2", and the Library's
-  dependency banner says so. Use Docker or WSL2 for importing tracks.
+  analyse: every analysis fails with "The Essentia analyser is not installed",
+  and the Library's dependency banner says so. Use Docker or WSL2 for
+  importing tracks.
 - **allin1 is optional locally.** Without it every track is cut by the
   Essentia fallback (§5.5). Installing it takes four ordered steps because its
   own metadata would move the pins — follow `requirements-allin1.txt` and the
@@ -115,7 +120,7 @@ downloads.
 | UI loads, data calls fail | The backend is not running on :8000. |
 | Old UI after a change | Rebuild: `npm run build`, or `docker compose up -d --build`. |
 | "start a fresh library" on startup | The database predates the one-pass pipeline; point `MASHUP_DB_PATH` / `MASHUP_AUDIO_ROOT` / `MASHUP_DATA_DIR` at empty folders. |
-| Every analysis fails "needs Docker or WSL2" | Essentia is not installed (native Windows). |
+| Every analysis fails "The Essentia analyser is not installed" | Mac or Linux: `pip install -r requirements-essentia.txt`. Windows: use Docker or WSL2. |
 | Every download fails | Update yt-dlp (the Library offers it); check ffmpeg is on PATH. |
 | Port in use | `--port 8001`, and update the proxy in `frontend/vite.config.js`. |
 
@@ -1915,12 +1920,16 @@ cd frontend && npm run build
 and your audio; each writes under `<data_dir>/bench/`):
 
 ```bash
+python scripts/bench_one_pass.py --sample 5                               # five of your songs, one command
 docker compose exec app python scripts/bench_one_pass.py /data/incoming   # per stage, once-per-track check
 docker compose exec app python scripts/bench_allin1_models.py --auto 10   # ensemble vs a single fold
 docker compose exec app python scripts/db_report.py                       # what the database holds
 ```
 
-`bench_one_pass.py` registers a folder of audio in place, runs every track
+`bench_one_pass.py --sample N` times N of your own songs on this machine: it
+links them into a temporary library, reports the chip, the engines that can run
+and the seconds per stage, and deletes it; your library is never opened.
+With a folder instead, `bench_one_pass.py` registers its audio in place, runs every track
 through the pipeline, and reports per stage the runs, median ms, real-time
 factor and peak MB, the sidecar storage, and a **Findings** section naming any
 stage that ran more than once on a track. `bench_allin1_models.py` separates

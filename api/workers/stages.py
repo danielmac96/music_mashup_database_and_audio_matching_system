@@ -379,8 +379,9 @@ def do_stems(song_id: int, on_progress: ProgressCb = None) -> dict:
 
 # ── Feature analysis ──────────────────────────────────────────────────────────
 
-ESSENTIA_MISSING = ("The Essentia analyser needs Docker or WSL2 — it has no Windows "
-                    "build, so this machine can run the app but not analyse.")
+ESSENTIA_MISSING = ("The Essentia analyser is not installed. On a Mac or Linux, run "
+                    "pip install -r requirements-essentia.txt; on Windows it "
+                    "needs Docker or WSL2.")
 
 
 def require_analyzer() -> None:

@@ -69,7 +69,7 @@ export function AnalyzerStatus({ status, error }) {
   const emb = status.embeddings_coverage;
   const items = [
     ["Essentia", essentia.available ? (essentia.version || "yes") : "not installed",
-      essentia.available ? `Key profile ${essentia.key_profile}, rhythm ${essentia.rhythm_method}` : "Essentia does not import here — analysis needs Docker or WSL2",
+      essentia.available ? `Key profile ${essentia.key_profile}, rhythm ${essentia.rhythm_method}` : "Essentia does not import here — see readme §1 to install it",
       essentia.available ? null : "var(--warn)"],
     ["Genre / mood models", models?.available ? "installed" : `${missing} files missing`,
       missing ? `Missing: ${models.missing.slice(0, 6).join(", ")}${missing > 6 ? "…" : ""} — fetched on first use` : `In ${models?.dir}`,
@@ -96,9 +96,9 @@ export function AnalyzerStatus({ status, error }) {
         </div>
       ))}
       {az.blocked && (
-        <div className="an-stat an-warn" style={{ flex: 3 }}>
+        <div className="an-stat an-warn" style={{ flex: "3 1 280px" }}>
           <span className="caps">Blocked</span>
-          <span>Essentia does not import here, so every analysis fails. Run the app in Docker or WSL2.</span>
+          <span>Essentia does not import here, so every analysis fails. On a Mac or Linux, install requirements-essentia.txt; on Windows, run the app in Docker or WSL2.</span>
         </div>
       )}
     </div>
