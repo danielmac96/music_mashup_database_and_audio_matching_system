@@ -450,7 +450,7 @@ export function usePairDock({ selectedTrackId, role = "vocal", ratings,
   }, [player, onOpenStudio]);
 
   // The keyboard model, from the dock's own footer: ↑↓ move, space loop, 1–5
-  // rate (and advance), ⏎ expand, V/B solo, h hide.
+  // rate (and advance), ⏎ expand, O open in Studio, V/B solo, h hide.
   // `enabled` stops it firing while another screen is on top. The Library
   // table stops its own keys, so these act when the table is not focused.
   const bindKeys = useCallback((enabled, { space = true } = {}) => {
@@ -472,6 +472,7 @@ export function usePairDock({ selectedTrackId, role = "vocal", ratings,
       }
       if (e.key === " ") { if (!space) return; e.preventDefault(); play(row); return; }
       if (e.key === "Enter") { e.preventDefault(); toggleExpand(row); return; }
+      if ((e.key === "o" || e.key === "O") && row) { e.preventDefault(); openStudio(row); return; }
       if (e.key === "v" || e.key === "V") {
         e.preventDefault();
         audio.setStemMode(audio.stemMode === "vox" ? "both" : "vox");
@@ -500,7 +501,7 @@ export function usePairDock({ selectedTrackId, role = "vocal", ratings,
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cursor, move, play, toggleExpand, hide, audio, rateAndAdvance,
+  }, [cursor, move, play, toggleExpand, openStudio, hide, audio, rateAndAdvance,
       lastRated, ratings, stepOption]);
 
   return {

@@ -317,6 +317,12 @@ export function TrackTable({ tracks, columns, sort, onSort, onWidth, onResetWidt
   // handled here stop at the table, so the pair dock's window keys do not see
   // them while the table has focus (tab across to the dock for its keys).
   const onKeyDown = (e) => {
+    // Tab hops straight to the pairs, whose keys then act; through the browser's
+    // order it took a press per control in between. Shift+Tab keeps that order.
+    if (e.key === "Tab" && !e.shiftKey && e.target === e.currentTarget) {
+      const pairs = document.querySelector("[data-pairs-list]");
+      if (pairs) { e.preventDefault(); e.stopPropagation(); pairs.focus(); return; }
+    }
     if (!tracks.length || e.metaKey || e.ctrlKey || e.altKey) return;
     const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 15, PageUp: -15 }[e.key];
     let next = null;

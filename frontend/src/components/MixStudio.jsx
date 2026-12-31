@@ -2483,7 +2483,7 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
 
           {lanes.length === 0 && (
             <div className="studio-empty">
-              <div className="step"><span className="n">1</span> Open a pair from the dock (⏎ on a card), or <b>＋ Add</b> a vocal from one song and an instrumental from another.</div>
+              <div className="step"><span className="n">1</span> Open a pair: double-click its card, or press O on it, or <b>＋ Add</b> a vocal from one song and an instrumental from another.</div>
               <div className="step"><span className="n">2</span> <b>SYNC</b> a lane to conform it to the project BPM, then drag clips — downbeats click onto the bar grid (alt moves freely).</div>
               <div className="step"><span className="n">3</span> <span className="kbd">space</span> play · <span className="kbd">←</span><span className="kbd">→</span> nudge a beat (shift: a bar) · <span className="kbd">L</span> loop · Render when it slaps.</div>
             </div>
