@@ -498,7 +498,8 @@ Four parts. **↻ Score library** (with a Tight / Balanced / Wide match width an
 **restore hidden**). **Bulk reprocess** (re-analyse, re-separate, allin1,
 re-download, or **⟳ Refresh metadata** for rows whose import was throttled —
 `songs.metadata_partial`), shown only when a track needs it; counts come from
-`bulk_worker.staleness`. **Learning**: the ratings and actions collected, the
+`bulk_worker.staleness`. **Learning**: the ratings (and how many came after you changed the mix in Studio)
+and actions collected, the
 model's share α of every score and when it next retrains; *Details and roll
 back* holds the active model and its held-out AUC against the rules', the last
 retrain and why, an AUC trend, the terms that agree with your ears, and
@@ -1129,7 +1130,9 @@ what you do with it, retrains on its own, and never ranks worse than the rules.
   (0.10), a `hide` bad (0.30), and `shown` in the top five with nothing else
   done a very weak bad (0.03). Per pairing they add up to a soft label
   (good ÷ (good + bad)) with that weight; a verdict on the pairing (or a
-  section-less verdict on its song pair) overrides them.
+  section-less verdict on its song pair) overrides them. Documented mix pairs
+  stored by the removed Mixes page stay positives, with sampled undocumented
+  negatives at the skip weight.
 - **Studio corrections** (`matcher/corrections.py`, from `studio_ratings`,
   §5.14). A star given in Studio judges the mashup as it was set up there. When
   that is another transpose, another landing bar (the bed moved two beats or
@@ -1139,9 +1142,7 @@ what you do with it, retrains on its own, and never ranks worse than the rules.
   example** beside it, a bad one at `weak_w_corrected` (0.30), unless you judged
   that pairing yourself. The newest star on the pairing stands: one given later
   in the pair list describes the pair as suggested again. Tempo, levels, EQ,
-  fades and nudges under two beats are kept but not learned from. Documented mix pairs
-  stored by the removed Mixes page stay positives, with sampled undocumented
-  negatives at the skip weight.
+  fades and nudges under two beats are kept but not learned from.
 - **Features.** `matcher/features.pair_features` — one function for train and
   serve — now also reads the pairing's **scored row**: the rule's total
   (`score_rule`), measured harmony, the section terms, effort, timing, the slot
@@ -2017,7 +2018,8 @@ python scripts/bench_learning.py --library <scored synthetic library> \
 ```
 
 `sim_learning.py` builds (or copies, `--library`) a scored synthetic library
-and lets a synthetic listener — Drop-ins and breakdown beds liked, a little of
+and lets a synthetic listener — Drop-ins and beds as loud as the vocal's own
+section liked (`--studio learn`: and transposes undone in Studio), a little of
 the rule's score, noise on every verdict — judge 200 pairs from the live dock
 (exploration included), logging `shown`, loops, skips and Studio opens; at
 every checkpoint the loop retrains through the shadow gate, and NDCG@10 on
@@ -2036,13 +2038,33 @@ Phase 2 (2026-11-18, the same VM, synthetic):
 | Simulated listener, 500 tracks, 200 verdicts, NDCG@10 on 115 held-out vocals | rules 0.521; blended 0.661 at 20 verdicts, 0.925 at 60, 0.931 at 200 — never below the rules |
 | The same, a noisier listener (verdict noise 0.4, not 0.15) | blended 0.571 at 20, 0.904 at 40, 0.889 at 200 |
 
-Read it with: the simulated taste (Drop-ins, breakdown beds) is built from
+Read it with: the simulated taste (Drop-ins, breakdown beds; section
+names were still features then) is built from
 terms the model sees as features, so a held-out AUC near 1.0 is the
 easy case; a real listener's taste is not. With 500 random verdicts the
 10k benchmark's ranker reached AUC 0.545 against the logistic baseline's
 0.576 — that taste was mostly a coin. The quantile cut before the booster
 (`learning.QuantizedHGB`) is what brought a fit from ~10 s to ~1 s:
 scikit-learn's weighted binning was 90 % of it.
+
+**Studio corrections** (§5.8; 2026-12-31, the same VM; a 200-track synthetic
+library with a bar table per song, 120 verdicts). The listener wants beds as
+loud as the vocal's own and in their own key, and puts a transposed pair they
+would otherwise love back into its key in Studio, then rates it five. NDCG@10 on
+held-out vocals, mean of four listeners (lowest of the four):
+
+| Verdicts | Rules | Only the star is read | The correction is read (as shipped) |
+|---|---|---|---|
+| 20 | 0.549 | 0.619 (0.535) | 0.770 (0.535) |
+| 40 | 0.549 | 0.821 (0.786) | 0.909 (0.774) |
+| 120 | 0.549 | 0.780 (0.760) | 0.946 (0.902) |
+
+Reading only the star teaches that the transposed version was loved, so more
+verdicts make it worse. Without Studio, two listeners who like Drop-ins and beds
+as loud as the vocal's own reach 0.937 at 120 against the rules' 0.432, with no
+section name among the features. Pricing a corrected mashup as heard costs
+about 17 ms at each retrain, and a retrain here took under 5 s. The listener is synthetic and likes
+exactly what the features measure: a real one is harder.
 
 
 **The Library and the dock in a browser** (Phase 3; the served bundle,
@@ -2289,7 +2311,8 @@ Score library after upgrading.
     **a part's first match** still builds a snapshot of every section.
 14. **Learning, what is left** (§5.8): the model only re-orders the rows the
     rule kept (a pair the rule's cap dropped cannot be lifted); exploration
-    has no measure yet of how much it teaches.
+    has no measure yet of how much it teaches. A Studio correction teaches the
+    ranking; the same pair still opens with the app's own transpose and bar.
 15. **Planted drop-ins, after the generator gave them their edge.** A planted
     bed's instrumental now sits at its vocal's loudness for its kind, with its
     bands clear of the vocal's (`synth_library._plant_match`), so it is the
