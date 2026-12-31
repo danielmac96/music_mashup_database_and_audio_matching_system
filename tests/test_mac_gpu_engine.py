@@ -80,6 +80,25 @@ def test_a_failed_song_keeps_the_process_and_a_dead_one_is_replaced(engine, tmp_
     assert engine._PROC.pid != pid
 
 
+def test_an_engine_that_cannot_start_falls_back_instead_of_failing(monkeypatch, tmp_path):
+    """Starting the child can raise an OSError (not executable, a broken
+    environment); the separation falls back on RuntimeError alone, so a raw
+    OSError would fail the track instead of trying the next engine."""
+    from mac_gpu import client
+    from stems import separate as sep
+
+    def refuse(*a, **k):
+        raise PermissionError(13, "Permission denied")
+    monkeypatch.setattr(client.subprocess, "Popen", refuse)
+    monkeypatch.setattr(client, "_PROC", None)
+    with pytest.raises(RuntimeError, match="did not start"):
+        client.separate(tmp_path / "a.mp3", tmp_path / "out", 0.25)
+    assert client._PROC is None
+    out = {k: tmp_path / f"{k}.flac" for k in sep.STEM_KINDS}
+    assert sep._run_demucs_four(tmp_path / "a.mp3", tmp_path / "w", out,
+                                device="mlx") is None
+
+
 def test_it_is_used_only_when_set_up_on_a_mac_with_the_gpu_on(tmp_path, monkeypatch):
     import config
     from mac_gpu import client
