@@ -1,7 +1,10 @@
-# Mashup Engine — the Essentia analyser (optional; Linux x86_64 / Docker / WSL2).
+# Mashup Engine — the Essentia analyser (Linux x86_64, or a
+# Mac with Apple Silicon on macOS 15 or newer).
 #
 # Installed on top of requirements.txt, never instead of it. Essentia publishes
-# no Windows wheels, so native Windows keeps the librosa analyser (readme §9).
+# no Windows wheels, so native Windows runs the app but cannot analyse (readme
+# §1). Neither is there a Linux arm64 wheel: Docker on an Apple Silicon Mac has
+# no analyser, so run the app natively there.
 #
 # essentia-tensorflow bundles essentia itself plus libtensorflow for the
 # pre-trained models (TempoCNN, Discogs-EffNet heads) — do not also install
@@ -12,4 +15,4 @@
 # librosa 0.10 and torch 2.5.1 need), cp311 and cp312 wheels. The wheel is
 # ~290 MB. Licence: AGPL-3.0 (models: CC BY-NC-SA) — fine for this personal,
 # non-commercial app, not for redistribution.
-essentia-tensorflow==2.1b6.dev1389 ; sys_platform == "linux" and platform_machine == "x86_64"
+essentia-tensorflow==2.1b6.dev1389 ; (sys_platform == "linux" and platform_machine == "x86_64") or (sys_platform == "darwin" and platform_machine == "arm64")
