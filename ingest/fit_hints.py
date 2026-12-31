@@ -6,7 +6,9 @@ or key. Many uploads PRINT them, though — "128 BPM", "8A", "F#m" in the title
 or tags, especially the acapellas and instrumentals a mashup is built from.
 This reads those, says whether the upload is an acapella or an instrumental,
 and is careful: a bare "A" or "E" is an article or a typo, so a key is only
-taken as a Camelot code or a note with an explicit minor/major marker.
+taken as a Camelot code or a note with an explicit minor/major marker, and the
+few of those that are also words ("Here I Am", "Bring Em Out", "2 A.M.", "Be A
+Major") only where they stand apart as a label.
 Pure text parsing; never touches the network or the database.
 """
 from __future__ import annotations
@@ -16,9 +18,21 @@ import re
 from typing import Iterable, Optional
 
 _BPM = re.compile(r"\b(\d{2,3}(?:\.\d)?)\s*-?\s*bpm\b", re.I)
-_CAMELOT = re.compile(r"(?<![\w#])(1[0-2]|[1-9])\s?([AB])(?![\w#])")
+_CAMELOT = re.compile(r"(?<![\w#])(1[0-2]|[1-9])(\s?)([AB])(?![\w#])(?!\.\s?[Mm]\b)")
+# The spelled-out markers in any case ("F# Minor", "C MAJOR"), the lone "m" only
+# in lower case: "DM" and "8 PM" are not keys.
 _NOTE_KEY = re.compile(
-    r"(?<![\w#])([A-G])([#♯b♭]?)\s?(m(?:in(?:or)?)?|maj(?:or)?|minor|major)(?![a-z])")
+    r"(?<![\w#'’])([A-G])([#♯b♭]?)\s?((?i:minor|major|min|maj)|m)(?![A-Za-z'’])")
+# Where a key that is also a word may stand. Before it: the start, a separator,
+# "in" / "key", a number or a role; after it: the end, a separator, a number or
+# a role.
+_ROLE_WORD = r"(?:acapp?ella|instrumental|vocals?|stems?)"
+_LABEL_BEFORE = re.compile(
+    rf"(?:^|[\[({{|/·•:~_\])}}]|\s[-–—]|(?:\b(?:in|key|key of|{_ROLE_WORD})|\d|bpm)[,\-]?)\s*$",
+    re.I)
+_LABEL_AFTER = re.compile(
+    rf"\s*(?:$|[\[({{|/·•:~_\])}},]|[-–—]\s|-?\d|(?:key|bpm|{_ROLE_WORD})\b)", re.I)
+_AFTER_I = re.compile(r"\bI\s*$", re.I)
 _ACAPELLA = re.compile(r"\b(a\s?cap+el+a|acc?ap+el+a|vocals? only|vocal stem|studio acapella)\b", re.I)
 _INSTRUMENTAL = re.compile(r"\b(instrumental|inst\.?|beat only|no vocals|karaoke)\b", re.I)
 
@@ -41,6 +55,34 @@ def _texts(row: dict) -> str:
     return " · ".join([row.get("title") or "", *[str(t) for t in tags or []]])
 
 
+def _printed_key(text: str) -> Optional[str]:
+    """The first key the text prints, as a Camelot code: a code before a note
+    name, and never a word that only looks like one."""
+    for m in _CAMELOT.finditer(text):
+        # "8 A" is a code only where nothing it could belong to follows
+        # ("5 A Day", "Part 2 B-side").
+        if m.group(2) and not _LABEL_AFTER.match(text, m.end()):
+            continue
+        return f"{int(m.group(1))}{m.group(3)}"
+    for m in _NOTE_KEY.finditer(text):
+        letter, accidental, marker = m.groups()
+        # "Am" and "Em" are words, and "A" before "minor" / "major" an article.
+        if not accidental and (letter == "A" or m.group(0) == "Em"):
+            before = text[:m.start()]
+            # A title's own "Am" follows an "I"; after any other word it is the key.
+            apart = (not _AFTER_I.search(before) if m.group(0) == "Am"
+                     else _LABEL_BEFORE.search(before))
+            if not (apart and _LABEL_AFTER.match(text, m.end())):
+                continue
+        note = letter + ("#" if accidental in ("#", "♯") else "b" if accidental else "")
+        note = _FLAT.get(note, note)
+        minor = not marker.lower().startswith("maj")
+        table = _MINOR if minor else _MAJOR
+        if note in table:
+            return f"{table[note]}{'A' if minor else 'B'}"
+    return None
+
+
 def parse(row: dict) -> dict:
     """{"bpm", "camelot", "role"} from a row's title and tags (any may be None)."""
     text = _texts(row)
@@ -50,22 +92,9 @@ def parse(row: dict) -> dict:
         v = float(m.group(1))
         if 50 <= v <= 220:
             bpm = v
-    camelot = None
-    m = _CAMELOT.search(text)
-    if m:
-        camelot = f"{int(m.group(1))}{m.group(2).upper()}"
-    else:
-        m = _NOTE_KEY.search(text)
-        if m:
-            note = m.group(1) + ("#" if m.group(2) in ("#", "♯") else "b" if m.group(2) in ("b", "♭") else "")
-            note = _FLAT.get(note, note)
-            minor = m.group(3).lower().startswith("m") and not m.group(3).lower().startswith("maj")
-            table = _MINOR if minor else _MAJOR
-            if note in table:
-                camelot = f"{table[note]}{'A' if minor else 'B'}"
     role = ("acapella" if _ACAPELLA.search(text)
             else "instrumental" if _INSTRUMENTAL.search(text) else None)
-    return {"bpm": bpm, "camelot": camelot, "role": role}
+    return {"bpm": bpm, "camelot": _printed_key(text), "role": role}
 
 
 def _num(code: Optional[str]) -> Optional[int]:

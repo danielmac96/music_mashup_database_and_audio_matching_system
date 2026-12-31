@@ -447,6 +447,31 @@ def test_fit_hints_read_what_an_upload_prints():
     assert fits({"bpm": None, "camelot": "8A"}, lib) is None
 
 
+def test_a_word_in_a_title_is_not_a_printed_key():
+    from ingest.fit_hints import parse
+    for title in ("Here I Am", "Am I Wrong", "Who I Am (Acapella) 128 BPM", "I Am - Extended Mix",
+                  "Bring Em Out", "Stick 'Em Up", "A minor inconvenience", "Be A Major",
+                  "5 A Day", "Part 2 A Side", "Pt. 2 B-side", "2 A.M. Acapella", "2A.M."):
+        assert parse({"title": title})["camelot"] is None, title
+    # ...nor when a tag follows, and a real key beside the word is still found.
+    assert parse({"title": "Here I Am", "tags": '["house"]'})["camelot"] is None
+    assert parse({"title": "Here I Am (Fm) 128 BPM"})["camelot"] == "4A"
+    assert parse({"title": "5 A Day [10B]"})["camelot"] == "10B"
+
+
+def test_a_printed_key_is_read_however_it_is_written():
+    from ingest.fit_hints import parse
+    for title, code in {
+            "Song F# Minor": "11A", "Song - C Major 126 BPM": "8B", "Song (Bb MIN)": "3A",
+            "Song F♯m": "11A", "Song Dm": "7A", "Am": "8A", "Song (Am)": "8A",
+            "Song in Am": "8A", "Titanium Am 126 BPM": "8A", "Song - Am 128bpm": "8A", "128 BPM Am Acapella": "8A",
+            "128bpm, Em": "9A", "Song [Em] (Acapella)": "9A", "Prelude in A Minor": "8A",
+            "Song | A Major | 126": "11B", "Song - 8 A - 128 BPM": "8A", "Am - Song": "8A",
+    }.items():
+        assert parse({"title": title})["camelot"] == code, title
+    assert parse({"title": "Song", "tags": '["Am", "house"]'})["camelot"] == "8A"
+
+
 def test_discover_rows_carry_fit_hints(db_path, monkeypatch):
     import importlib
     import config
