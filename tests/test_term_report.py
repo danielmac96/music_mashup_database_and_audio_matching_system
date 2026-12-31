@@ -139,7 +139,8 @@ def test_the_terms_are_stored_on_every_scored_row_and_reported(client):
     stored = models.get_conn().execute(
         "SELECT score_room_section, score_coverage, score_energy_match "
         "FROM mashup_candidates WHERE combo_type='vocal_over_instrumental'").fetchall()
-    assert stored and all(tuple(s) == (1.0, 0.8, 0.9) for s in stored)
+    # The bed's chorus and drop tie on the fit; the louder chorus is taken.
+    assert stored and all(tuple(s) == (1.0, 0.8, 1.0) for s in stored)
     r = rows[0]
     c.post("/api/mashups/feedback", json={
         "vocal_song_id": r["vocal_song_id"], "inst_song_id": r["inst_song_id"],

@@ -445,7 +445,7 @@
  },
  "slot_cases": [
   {
-   "name": "a vocal into a vacated chorus beats one over a chorus nobody sang on",
+   "name": "a vacated chorus and one nobody sang on are close to equal",
    "vocal": "V7 A minor 124 phrased",
    "vacated": "B7 A minor 124 vacated chorus",
    "busy": "B8 A minor 124 busy chorus"

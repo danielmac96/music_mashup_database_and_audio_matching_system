@@ -33,11 +33,9 @@ def stem_promise(song_id: int, db_path=None) -> dict:
     and the role the upload declares in its title or tags
     (ingest/fit_hints.parse).
 
-    An upload that calls itself an INSTRUMENTAL promises no Drop-in whatever
-    its rows say: it has no vocal to drop in, and as a bed none of its
-    sections is a vacated vocal slot (the slot term, §5.7) — so its
-    dropin_partners is 0. Before the stems nothing else can tell: the quick
-    tier's sections carry no vocal presence. Reads stored rows only — one
+    An upload that calls itself an INSTRUMENTAL has no vocal to drop in, so
+    only the rows where it is the bed count. Before the stems nothing else can
+    tell: the quick tier's sections carry no vocal presence. Reads stored rows only — one
     indexed query per track."""
     from database.models import get_conn
     from ingest.fit_hints import parse
@@ -62,16 +60,16 @@ def stem_promise(song_id: int, db_path=None) -> dict:
                                             ELSE mc.vocal_song_id END
                 WHERE mc.combo_type = 'vocal_over_instrumental'
                   AND mc.scorer = ?
-                  AND (mc.vocal_song_id = ? OR mc.inst_song_id = ?)
+                  AND ((mc.vocal_song_id = ? AND ?) OR mc.inst_song_id = ?)
                   AND p.status IN ('stemmed', 'analysed')""",
-            (unsure, unsure, song_id, PROVISIONAL_SCORER, song_id, song_id)
+            (unsure, unsure, song_id, PROVISIONAL_SCORER, song_id,
+             0 if role == "instrumental" else 1, song_id)
         ).fetchone()
     finally:
         conn.close()
-    instrumental = role == "instrumental"
-    return {"dropin_partners": 0 if instrumental else int(row[0] or 0),
+    return {"dropin_partners": int(row[0] or 0),
             "partners": int(row[1] or 0),
-            "best": None if instrumental or row[2] is None else round(float(row[2]), 4),
+            "best": None if row[2] is None else round(float(row[2]), 4),
             "role": role}
 
 
@@ -113,32 +111,3 @@ def promote_for_stems(job_id: str, song_id: int) -> Optional[int]:
     except Exception:  # noqa: BLE001
         log.debug("stem promise not computed for song %s", song_id, exc_info=True)
         return None
-
-
-def declares_instrumental(song_id: int, db_path=None) -> bool:
-    """Whether the upload calls itself an instrumental in its title or tags
-    (ingest/fit_hints.parse — what Discover reads too). Never raises."""
-    try:
-        from database.models import get_conn
-        from ingest.fit_hints import parse
-        conn = get_conn(db_path) if db_path is not None else get_conn()
-        try:
-            row = conn.execute("SELECT title, tags FROM songs WHERE id=?",
-                               (song_id,)).fetchone()
-        finally:
-            conn.close()
-        return bool(row) and parse({"title": row[0], "tags": row[1]})["role"] == "instrumental"
-    except Exception:  # noqa: BLE001
-        return False
-
-
-def import_priority(song_id: int, priority: int) -> int:
-    """The priority an import is queued at: PRIORITY_INGEST, or
-    PRIORITY_INGEST_INSTRUMENTAL for an upload that calls itself an
-    instrumental — it cannot give a Drop-in (stem_promise), so its batch's
-    other tracks reach the cores first. Any other priority is returned
-    unchanged."""
-    from config import PRIORITY_INGEST, PRIORITY_INGEST_INSTRUMENTAL
-    if int(priority) == PRIORITY_INGEST and declares_instrumental(song_id):
-        return PRIORITY_INGEST_INSTRUMENTAL
-    return int(priority)

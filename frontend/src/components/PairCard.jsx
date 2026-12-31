@@ -90,8 +90,8 @@ function PairingSteps({ c, index, count, onStep }) {
 // (why.whyTerms). It explains a rank; it never computes one.
 const WHY_PARTS = [
   ["match", "match", "Song-level match terms: tempo, key / measured harmony, energy, room"],
-  ["section", "section", "Section fit: label, length, voice, timing"],
-  ["slot", "slot", "The vacated slot: lands where the bed's own vocal was"],
+  ["section", "section", "Section fit: length, voice, timing"],
+  ["slot", "slot", "Lands like the bed's own vocal did: phrase starts and register"],
   ["learned", "learned", "Your learned model's adjustment"],
   ["effort", "effort", "The effort discount: stretch, transpose, unsure grid"],
 ];
@@ -351,8 +351,8 @@ function Expanded({ c, rating, note, onNote, reasons, onReason, onStudio,
         <div className="pcx-side pcx-sideline pcx-slot">
           {c.slot_reason && (
             <span className="small"
-              title={"The vacated slot: the bed track's own vocal activity in this section, how close "
-                + "the incoming phrase starts land to the original's, and the two sung registers"
+              title={"Against the bed's own vocal: how close the incoming phrase starts land to the original's, "
+                + "and the two sung registers. A bed nobody sang over is not scored on it"
                 + (c.score_slot != null ? ` · slot ${Math.round(c.score_slot * 100)}` : "")
                 + (c.dropin_reason && !c.dropin ? ` · not a Drop-in: ${c.dropin_reason}` : "")}>
               ⤓ {c.slot_reason}

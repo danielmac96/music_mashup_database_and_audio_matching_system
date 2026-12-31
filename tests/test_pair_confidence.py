@@ -211,7 +211,7 @@ def test_an_unknown_tier_is_400_and_existing_orders_still_work(app):
     client, _, _ = app
     assert client.get("/api/mashups", params={"tier": "great"}).status_code == 400
     assert client.get("/api/mashups", params={"order": "nope"}).status_code == 400
-    for order in ("score", "uncertain", "label", "duration", "voice", "phrase", "tier"):
+    for order in ("score", "uncertain", "duration", "voice", "phrase", "tier"):
         assert client.get("/api/mashups", params={"order": order}).status_code == 200
 
 

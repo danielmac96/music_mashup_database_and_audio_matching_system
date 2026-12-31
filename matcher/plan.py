@@ -86,6 +86,8 @@ def _pick_sections(sections: List[Dict], priority: Dict[str, int],
                 and s["vocal_presence"] < VOCAL_PRESENCE_MIN:
             continue  # nothing to sing over there
         usable.append(s)
+    # An empty priority orders by loudness alone: the scorer and the plan never
+    # prefer a section for its name (readme §7). The preview hook still does.
     usable.sort(key=lambda s: (priority.get(s.get("label") or "verse", 9),
                                -(s.get("energy") or 0)))
     return usable
@@ -93,10 +95,10 @@ def _pick_sections(sections: List[Dict], priority: Dict[str, int],
 
 def build_pairings(vocal_sections: List[Dict], inst_sections: List[Dict],
                    stretch_factor: float, max_pairings: int = 4) -> List[Dict]:
-    """Match vocal sections to instrumental sections by label priority and
-    duration fit (after the instrumental is stretched to the vocal tempo)."""
-    v_use = _pick_sections(vocal_sections, _VOCAL_LABEL_PRIORITY, vocal_side=True)
-    i_use = _pick_sections(inst_sections, _INST_LABEL_PRIORITY, vocal_side=False)
+    """Match vocal sections to instrumental sections by duration fit (after the
+    instrumental is stretched to the vocal tempo), loudest first on a tie."""
+    v_use = _pick_sections(vocal_sections, {}, vocal_side=True)
+    i_use = _pick_sections(inst_sections, {}, vocal_side=False)
     if not v_use or not i_use:
         return []
 
@@ -105,10 +107,8 @@ def build_pairings(vocal_sections: List[Dict], inst_sections: List[Dict],
         v_dur = (v["end_sec"] - v["start_sec"])
         best = min(
             i_use,
-            key=lambda i: (
-                _INST_LABEL_PRIORITY.get(i.get("label") or "verse", 9),
-                abs((i["end_sec"] - i["start_sec"]) / max(stretch_factor, 1e-6) - v_dur),
-            ),
+            key=lambda i: abs((i["end_sec"] - i["start_sec"])
+                              / max(stretch_factor, 1e-6) - v_dur),
         )
         i_dur_stretched = (best["end_sec"] - best["start_sec"]) / max(stretch_factor, 1e-6)
         pairings.append({
@@ -227,7 +227,7 @@ def build_mashup_plan(vocal_song_id: int, inst_song_id: int,
     With both section indexes — the section pair a dock card, a set item or
     Studio's armed timing is about — that pairing comes first, so the harmony,
     the recipe and the FL export describe the moment the user chose rather than
-    the label-priority pick below. Without them (or when either index no longer
+    the pick by length below. Without them (or when either index no longer
     names a section), the plan is exactly what it was."""
     from database.models import (
         DB_PATH, get_conn, get_features_for_song, get_sections, get_song,

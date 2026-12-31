@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 from matcher import compat  # noqa: E402
 from matcher.phrase_align import best_window, place, slot_phrase_fit  # noqa: E402
 from matcher.section_score import (  # noqa: E402
-    SLOT_BLEND, slot_ceiling, slot_fit, slot_occupancy, slot_register, slot_score,
+    SLOT_BLEND, SLOT_CEILING, SLOT_TYPICAL, slot_fit, slot_occupancy, slot_register, slot_score,
 )
 
 
@@ -56,14 +56,20 @@ def test_occupancy_and_register_read_stored_values_and_unknown_is_none():
     assert slot_register(v, {}) is None and slot_register({}, v) is None
 
 
-def test_the_blend_takes_an_unmeasured_part_as_neutral_and_the_ceiling_bounds_it():
+def test_the_blend_reads_only_what_was_measured_and_never_an_unsung_bed():
     assert sum(SLOT_BLEND.values()) == pytest.approx(1.0)
-    assert slot_score(None, None, None) == pytest.approx(0.5)
+    assert slot_score(None, None, None) is None             # nothing to compare
+    assert slot_score(0.1, 1.0, 1.0) is None                # nobody sang here
     assert slot_score(1.0, 1.0, 1.0) == pytest.approx(1.0)
-    bed = {"vocal_activity": 0.6}
+    assert slot_score(0.6, 0.4, None) == pytest.approx(0.4)
+    # How much the bed was sung is no part of the score.
+    assert slot_score(0.3, 0.7, 0.5) == slot_score(1.0, 0.7, 0.5)
     for phrase in (None, 0.0, 0.4, 1.0):
         for register in (None, 0.0, 1.0):
-            assert slot_score(slot_occupancy(bed), phrase, register) <= slot_ceiling(bed)
+            s = slot_score(0.6, phrase, register)
+            assert s is None or s <= SLOT_CEILING
+    # ...and neither kind of bed is preferred: no slot reads as a typical one.
+    assert slot_fit(0.8, None, 0.2) == slot_fit(0.8, SLOT_TYPICAL, 0.2)
     assert slot_fit(0.8, 0.4, 0.0) == 0.8                   # weight 0: as before
 
 
@@ -168,7 +174,7 @@ def test_the_librarys_key_filter_is_the_same_rule(tmp_path):
 
 def _row(**over):
     row = {"dropin_mask": compat.dropin_mask("8A", "8A", 124.0, 124.5),
-           "semitone_shift": 0, "timing_ok": 1, "score_slot": 0.9,
+           "semitone_shift": 0, "timing_ok": 1, "score_slot": 0.9, "score_section": 0.9,
            "slot_occupancy": 0.8, "slot_phrase_match": 1.0, "slot_phrase_err_ms": 3.0,
            "inst_title": "Bed"}
     row.update(over)
@@ -176,20 +182,25 @@ def _row(**over):
 
 
 def test_a_dropin_needs_every_rule_and_says_which_one_it_missed():
-    ok, why = compat.dropin(_row(), 0.7)
+    ok, why = compat.dropin(_row(), (0.7, 0.8))
     assert ok and "keys mix" in why and "own vocal was" in why
     cases = {
         "the bed needs": _row(semitone_shift=3),
         "keys do not mix": _row(dropin_mask=compat.dropin_mask("8A", "11A", 124, 124)),
         "tempo more than": _row(dropin_mask=compat.dropin_mask("8A", "8A", 124, 130)),
         "grid not judged": _row(timing_ok=None),
-        "no vacated vocal slot": _row(score_slot=0.5),
+        "fit less closely": _row(score_slot=0.5),
     }
     for expect, row in cases.items():
-        got, reason = compat.dropin(row, 0.7)
+        got, reason = compat.dropin(row, (0.7, 0.8))
         assert got is False and expect in reason, (expect, reason)
-    assert compat.dropin(_row(dropin_mask=None), 0.7) == (False, None)   # not scored for it
+    assert compat.dropin(_row(dropin_mask=None), (0.7, 0.8)) == (False, None)   # not scored for it
     assert compat.dropin(_row(), None)[0] is False                      # no floor yet
+    # A drop nobody sang over is held to its own kind's bar, not shut out.
+    assert not compat.dropin(_row(score_slot=None, slot_occupancy=0.02,
+                                  score_section=0.75), (0.7, 0.8))[0]
+    ok, why = compat.dropin(_row(score_slot=None, slot_occupancy=0.02), (0.7, 0.8))
+    assert ok and "little vocal of its own" in why
 
 
 def test_one_semitone_of_the_bed_is_allowed_and_the_tempo_folds():
@@ -197,9 +208,9 @@ def test_one_semitone_of_the_bed_is_allowed_and_the_tempo_folds():
     mask = compat.dropin_mask("8A", "1A", 124.0, 62.5)       # half time, 0.8 % out
     assert mask & compat.DROPIN_TEMPO and mask & compat.DROPIN_KEY_UP
     assert not mask & compat.DROPIN_KEY_AS_IS
-    assert compat.dropin(_row(dropin_mask=mask, semitone_shift=1), 0.7)[0]
-    assert not compat.dropin(_row(dropin_mask=mask, semitone_shift=0), 0.7)[0]
-    assert not compat.dropin(_row(dropin_mask=mask, semitone_shift=-1), 0.7)[0]
+    assert compat.dropin(_row(dropin_mask=mask, semitone_shift=1), (0.7, 0.8))[0]
+    assert not compat.dropin(_row(dropin_mask=mask, semitone_shift=0), (0.7, 0.8))[0]
+    assert not compat.dropin(_row(dropin_mask=mask, semitone_shift=-1), (0.7, 0.8))[0]
     assert not compat.dropin_mask("8A", "8A", 124.0, 128.5) & compat.DROPIN_TEMPO  # 3.5 %
 
 
@@ -272,13 +283,28 @@ def test_the_sql_filter_and_the_card_are_one_rule(scored):
             assert r["dropin_reason"] and r["slot_reason"]
 
 
-def test_the_floor_is_the_librarys_not_the_tables(scored):
-    """The stored table keeps the best rows, which are the high-slot ones; the
-    Drop-in floor is the 70th percentile of a random sample of the library."""
+def test_a_bed_nobody_sang_over_reaches_the_top(scored):
+    """Drops, builds and breakdowns were nearly absent from the top of the
+    list while the slot rewarded a bed for having been sung over."""
     m, _mashups, _manifest = scored
-    pref = m.get_pref("slot_dropin_floor")
-    assert pref["pairings"] > 100 and 0.0 < pref["value"] < 1.0
-    assert compat.slot_floor(m.DB_PATH) == pref["value"]
+    conn = m.get_conn()
+    try:
+        share = conn.execute(
+            "SELECT AVG(slot_occupancy < 0.25) FROM (SELECT slot_occupancy FROM "
+            "mashup_candidates WHERE combo_type='vocal_over_instrumental' "
+            "AND slot_occupancy IS NOT NULL ORDER BY score_total DESC LIMIT 200)").fetchone()[0]
+    finally:
+        conn.close()
+    assert share > 0.1
+
+
+def test_the_floor_is_the_librarys_not_the_tables(scored):
+    """The stored table keeps the best rows; the Drop-in
+    floor is the 70th percentile of a random sample of the library."""
+    m, _mashups, _manifest = scored
+    pref = m.get_pref("dropin_floor")
+    assert pref["pairings"] > 100 and 0.0 < pref["fit"] < 1.0 and 0.0 < pref["slot"] < 1.0
+    assert compat.dropin_floor(m.DB_PATH) == (pref["slot"], pref["fit"])
 
 
 def test_easy_first_is_tier_then_dropin_then_score(scored):
@@ -305,10 +331,11 @@ def test_the_bonus_lifts_only_dropins_and_never_past_the_gate(scored, monkeypatc
         (r["score_total"] for r in plain), reverse=True)
     monkeypatch.setenv("MASHUP_DROPIN_BONUS", "0.1")
     lifted = _listed(mashups, order="score")
-    was = {r["id"]: r["score_total"] for r in plain}
-    shared = [r for r in lifted if r["id"] in was]
-    assert len(shared) > 100
-    assert all(r["score_total"] == was[r["id"]] for r in shared)   # the total is untouched
+    conn = m.get_conn()
+    was = dict(conn.execute("SELECT id, score_total FROM mashup_candidates").fetchall())
+    conn.close()
+    assert len(lifted) > 100
+    assert all(r["score_total"] == was[r["id"]] for r in lifted)   # the total is untouched
     key = [r["score_total"] + (0.1 if r["dropin"] else 0.0) for r in lifted]
     assert key == sorted(key, reverse=True)
     assert [r["id"] for r in lifted] != [r["id"] for r in plain]
@@ -353,7 +380,9 @@ def test_every_placed_row_stores_the_slot_and_its_facts(scored):
     placed = [r for r in rows if r["vocal_section_idx"] is not None]
     assert len(placed) > 300
     for r in placed:
-        assert 0.0 <= r["score_slot"] <= 1.0
+        assert r["score_slot"] is None or 0.0 <= r["score_slot"] <= 1.0
+        if r["slot_occupancy"] is not None and r["slot_occupancy"] < 0.25:
+            assert r["score_slot"] is None                  # nothing to compare
         assert r["dropin_mask"] is not None
         if r["window_bars"] is not None:
             assert r["window_bars"] in (8, 16)
@@ -395,13 +424,13 @@ def test_the_slot_moves_the_fit_only_through_its_weight(library, tmp_path, monke
     assert len(off) > 300
     for (section, timing, slot, _total) in off.values():
         # With no weight the fit is the timed fit alone; the slot is still measured.
-        assert slot is not None
         assert 0.0 <= section <= 1.0
     moved = [k for k in off if k in tables["0.5"] and tables["0.5"][k][0] != off[k][0]]
     assert moved, "a slot weight of 0.5 changed no section fit"
     for k in moved[:50]:
         section0, _t, slot, _ = off[k]
         section5 = tables["0.5"][k][0]
+        slot = SLOT_TYPICAL if slot is None else slot
         assert section5 == pytest.approx(0.5 * section0 + 0.5 * slot, abs=2e-4)
     assert timed_fit(0.6, {"score_timing": 1.0}, 0.3) == pytest.approx(0.72)
 

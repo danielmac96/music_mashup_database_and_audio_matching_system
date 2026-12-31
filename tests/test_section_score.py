@@ -218,10 +218,10 @@ def test_zero_weight_really_means_no_effect(tmp_path, monkeypatch):
     v, i = sec("chorus"), sec("drop", vocal=0.05)
     baseline = sections.score_section_pair(v, i, 1.0, 128.0)
 
-    # Same pair, but with the structure term carrying real weight.
+    # Same pair, but with the phrase term carrying real weight.
     config.save_settings({"section_weights": {
-        "label": 0.4, "duration": 0.35, "voice": 0.25,
-        "phrase": 0.0, "rhythm": 0.0, "structure": 0.5}})
+        "duration": 0.35, "voice": 0.25,
+        "phrase": 0.5, "rhythm": 0.0}})
     importlib.reload(config)
     importlib.reload(sections)
     try:

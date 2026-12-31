@@ -101,14 +101,16 @@ def _bar_secs(downbeats: Sequence[float]) -> Optional[float]:
 
 def phrase_ratio_fit(vocal_bars: Optional[float], bed_bars: Optional[float],
                      ratios: Sequence[float]) -> Optional[float]:
-    """1.0 for equal phrase lengths, 0.9 for a clean 2×, 0.75 for 4×, 0 when
-    the ratio is not allowed; None when either length is unknown."""
+    """1.0 when the phrase fills the bed section or a clean part of it, 0.9 for
+    a bed looped 2×, 0.75 for 4×, 0 when the ratio is not allowed; None when
+    either length is unknown. A bed longer than the phrase costs nothing: the
+    bars left over are simply not used."""
     if not vocal_bars or not bed_bars:
         return None
     r = round_bars(vocal_bars) / round_bars(bed_bars)
     if not any(abs(r - x) < 1e-6 for x in ratios):
         return 0.0
-    return {1.0: 1.0, 2.0: 0.9, 0.5: 0.9}.get(r, 0.75)
+    return 1.0 if r <= 1.0 else 0.9 if r == 2.0 else 0.75
 
 
 def timing_score(err_mean_ms: float, err_max_ms: float, tol_ms: float,
@@ -211,7 +213,7 @@ def play_spans(placement: Dict, stretch: float) -> Optional[Dict]:
 
 def place(vocal: Dict, bed: Dict, stretch: float = 1.0,
           phrases: Optional[Sequence[Dict]] = None, tol_ms: float = 25.0,
-          ratios: Sequence[float] = (0.25, 0.5, 1.0, 2.0, 4.0),
+          ratios: Sequence[float] = (0.125, 0.25, 0.5, 1.0, 2.0, 4.0),
           conform: str = "bed", phrase: Optional[Dict] = None,
           landings: Optional[Sequence[int]] = None) -> Dict:
     """Place one section pair (module docstring). Returns the stored fields:
@@ -396,7 +398,7 @@ def _vocal_side(section: Dict, phrases, cache: Dict) -> _Vocal:
 
 def place_cached(vocal: Dict, bed: Dict, stretch: float = 1.0,
                  phrases: Optional[Sequence[Dict]] = None, tol_ms: float = 25.0,
-                 ratios: Sequence[float] = (0.25, 0.5, 1.0, 2.0, 4.0),
+                 ratios: Sequence[float] = (0.125, 0.25, 0.5, 1.0, 2.0, 4.0),
                  cache: Optional[Dict] = None) -> Dict:
     """`place(..., conform="bed")`, bit for bit, with each side's own work kept
     in ``cache`` (a dict the caller owns for as long as the sections live)."""

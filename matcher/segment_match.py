@@ -238,7 +238,7 @@ def rank_partners(segment_id: int, role: str, limit: int = 200,
     # The allin1 engine: phrase placement and the timing gate, exactly as the
     # library run applies them (matcher/sections._timed_section_pairs).
     from matcher.match import run_engine, timing_for
-    from matcher.section_score import slot_ceiling, slot_fit
+    from matcher.section_score import SLOT_CEILING, slot_fit
     from matcher.sections import place_pair, slot_terms, timed_fit
     _engine, timing_base = run_engine(db, cfg, engine=engine)
     if timing_base is not None:
@@ -301,9 +301,9 @@ def rank_partners(segment_id: int, role: str, limit: int = 200,
                 section_weights, patterns)
             # With timing on, the fit can rise to (1-w)·fit + w (a perfect grid).
             fit_ub = (1.0 - t_weight) * fit + t_weight if timing_base else fit
-            # ...and the slot to the most this bed section allows.
+            # ...and the slot to the most it can be.
             if timing_base and s_weight:
-                fit_ub = slot_fit(fit_ub, slot_ceiling(b_sec), s_weight)
+                fit_ub = slot_fit(fit_ub, SLOT_CEILING, s_weight)
             bound = (((1.0 - section_weight) * (rest + w_key) + section_weight * fit_ub)
                      * (1.0 - effort_weight * effort_floor))
             bounded.append((bound, top, bed, scores, v_sec, b_sec, fit, stretch))
@@ -389,9 +389,9 @@ def rank_partners(segment_id: int, role: str, limit: int = 200,
         # features (matcher/features.pair_features on the row).
         from matcher.features import pair_features
         from matcher.learning import blend_rows
-        from matcher.compat import slot_floor
+        from matcher.compat import dropin_floor
         from matcher.recipe import harmony_unsure_below
-        row_ctx = {"slot_floor": slot_floor(db_path=db),
+        row_ctx = {"dropin_floor": dropin_floor(db_path=db),
                    "unsure_below": harmony_unsure_below(db_path=db)}
         sides = {id(r): (t, b) for r, t, b in live}
 

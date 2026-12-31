@@ -267,20 +267,20 @@ def test_segments_rank_the_designed_pairs_as_well_as_the_dock(listing):
     assert got["pair_auc"] >= FIXTURE["floors"]["pair_auc"], got
 
 
-def test_a_vacated_chorus_beats_a_busy_one(listing):
+def test_a_bed_nobody_sang_over_is_not_marked_down(listing):
     """The slot (readme §5.7): two beds alike in key, tempo and shape — one
-    whose choruses its own vocal used to fill, one where nobody ever sang. The
-    vocal dropped into the vacated slot must rank above the other, the slot
-    must be why, and only the first is a Drop-in."""
+    whose choruses its own vocal used to fill on the very same bars, one where
+    nobody ever sang. The first has a slot to praise; the second takes a typical
+    one, a hair behind."""
     ids, best = listing
     for case in FIXTURE["slot_cases"]:
         into = best[(ids[case["vocal"]], ids[case["vacated"]])]
         over = best[(ids[case["vocal"]], ids[case["busy"]])]
-        assert into["score_total"] > over["score_total"], case["name"]
-        assert into["score_slot"] > over["score_slot"] + 0.3
+        assert into["score_total"] - over["score_total"] < 0.02, case["name"]
+        assert over["score_slot"] is None
         assert into["slot_phrase_match"] == pytest.approx(1.0, abs=0.01)
         assert over["slot_occupancy"] < 0.1
         assert into["dropin"] is True, into["dropin_reason"]
-        assert over["dropin"] is False
+        assert "little vocal of its own" in over["slot_reason"]
         assert "own vocal was" in into["slot_reason"]
         assert "phrase starts within" in into["slot_reason"]

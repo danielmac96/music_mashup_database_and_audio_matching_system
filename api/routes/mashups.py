@@ -185,12 +185,12 @@ def _with_recipes(rows: list, target_of=None) -> None:
         logging.getLogger(__name__).warning("could not read stem facts for recipes",
                                             exc_info=True)
         facts = {}
-    from matcher.compat import (confidence_tier, dropin, pair_compat, slot_floor,
+    from matcher.compat import (confidence_tier, dropin, pair_compat, dropin_floor,
                                 slot_reason)
     from matcher.recipe import harmony_unsure_below
     unsure_below = harmony_unsure_below()
-    # The slot a Drop-in must reach — read only for a page that has a slot.
-    floor = (slot_floor() if any(r.get("score_slot") is not None for r in rows)
+    # The fit a Drop-in must reach — read only for a page that could have one.
+    floor = (dropin_floor() if any(r.get("dropin_mask") is not None for r in rows)
              else None)
     for r in rows:
         r["recipe"] = pair_recipe(r, facts,

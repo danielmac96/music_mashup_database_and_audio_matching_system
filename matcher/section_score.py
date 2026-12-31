@@ -269,12 +269,14 @@ def measured_terms(vocal: Dict, inst: Dict) -> Dict[str, Optional[float]]:
 # ── The vacated slot (readme §5.7) ────────────────────────────────────────────
 # The easiest mashup there is: a vocal dropped into a bed section where the
 # bed's OWN vocal used to be — the arrangement already leaves that room, and
-# the phrasing already fits it. Three stored measurements say how well the
-# incoming vocal replaces the original; none decodes audio.
+# the phrasing already fits it. Two stored measurements say how well the
+# incoming vocal replaces the original; none decodes audio. How MUCH the bed
+# used to be sung is stored (slot_occupancy) but never scored: rewarding it
+# kept every drop, build and breakdown out of the top of the list.
 
-# Inside score_slot. Occupancy leads: without a vacated slot there is nothing
-# for the other two to describe.
-SLOT_BLEND = {"occupancy": 0.45, "phrase": 0.35, "register": 0.20}
+SLOT_BLEND = {"phrase": 0.65, "register": 0.35}
+# Under this share of sung frames the section carried no vocal of its own.
+SLOT_SUNG_MIN = 0.25
 # Medians this close (semitones) sit in the same register; this far apart, not.
 REGISTER_FREE_ST, REGISTER_MAX_ST = 2.0, 12.0
 
@@ -306,21 +308,31 @@ def slot_register(vocal: Dict, bed: Dict, shift: Optional[int] = 0) -> Optional[
 
 
 def slot_score(occupancy: Optional[float], phrase: Optional[float],
-               register: Optional[float]) -> float:
-    """score_slot: the blend, an unmeasured part at the neutral 0.5."""
-    def _v(x):
-        return 0.5 if x is None else x
-    return (SLOT_BLEND["occupancy"] * _v(occupancy)
-            + SLOT_BLEND["phrase"] * _v(phrase)
-            + SLOT_BLEND["register"] * _v(register))
+               register: Optional[float]) -> Optional[float]:
+    """score_slot: how well the incoming vocal replaces the bed's own, on the
+    parts that were measured. None when there is nothing to compare — nobody
+    sang over this bed section, or neither part was measured — and the fit
+    then takes SLOT_TYPICAL for it (slot_fit)."""
+    if occupancy is not None and occupancy < SLOT_SUNG_MIN:
+        return None
+    parts = [(SLOT_BLEND["phrase"], phrase), (SLOT_BLEND["register"], register)]
+    total = sum(w for w, x in parts if x is not None)
+    if not total:
+        return None
+    return sum(w * x for w, x in parts if x is not None) / total
 
 
-def slot_ceiling(bed: Dict) -> float:
-    """The most score_slot can be for any vocal over this bed section — what
-    a pruned run bounds a pair with (matcher.match._score_pruned)."""
-    return slot_score(slot_occupancy(bed), 1.0, 1.0)
+# What a pairing with no slot is given in the fit: what a sung bed's slot comes
+# to on average, so a bed section is neither preferred nor marked down for
+# having carried a vocal. Leaving the term out instead would favour the unsung
+# ones: a fit without it averages about 0.90, well over a slot's 0.80.
+SLOT_TYPICAL = 0.80
+# The most score_slot can be, for any vocal over any bed section — what a
+# pruned run bounds a pair with (matcher.match._score_pruned).
+SLOT_CEILING = 1.0
 
 
-def slot_fit(fit: float, slot: float, weight: float) -> float:
-    """A section fit with the slot blended in."""
-    return (1.0 - weight) * fit + weight * slot
+def slot_fit(fit: float, slot: Optional[float], weight: float) -> float:
+    """A section fit with the slot blended in, SLOT_TYPICAL standing in where
+    there is none."""
+    return (1.0 - weight) * fit + weight * (SLOT_TYPICAL if slot is None else slot)

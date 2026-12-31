@@ -6,11 +6,11 @@ over that drop*. A track's average blends an intro, three sections and an outro,
 so it often describes a moment that never occurs in the song — and the pair the
 user auditions is a specific 30 seconds, not the average.
 
-This module picks that specific pair. It reuses matcher.plan's filtering and
-the label priority matcher.patterns derives (`_pick_sections`,
-`priority_for`) so the section a candidate row points at is one the Plan
+This module picks that specific pair. It reuses matcher.plan's filtering
+(`_pick_sections`) so the section a candidate row points at is one the Plan
 would also propose — two definitions of "the good part" is how the preview and
-the recipe end up disagreeing about what the user just heard.
+the recipe end up disagreeing about what the user just heard. What a section is
+CALLED never ranks a pair (readme §7).
 
 The candidate row IS the section pair: `top_section_pairs` emits a capped
 number of section pairings per song pair, and
@@ -27,13 +27,13 @@ from matcher.plan import (
 from matcher.alignment import align, describe
 from matcher.section_score import (
     measured_terms, phrase_score, rhythm_score, section_components,
-    section_structure_score, slot_ceiling, slot_fit, slot_occupancy,
+    section_structure_score, SLOT_CEILING, slot_fit, slot_occupancy,
     slot_register, slot_score,
 )
 
-# What a section pair is judged on. Deliberately only the three things a
-# `sections` row can actually answer:
-#   label     — is this the chorus-over-drop shape a DJ would reach for?
+# What a section pair is judged on. Deliberately only what a `sections` row
+# can actually answer:
+#   label     — what the two sections are called: stored, never weighted
 #   duration  — after the bed is stretched to the vocal's tempo, do they cover
 #               each other, or does one run out halfway through?
 #   voice     — is anyone actually singing in the vocal section?
@@ -43,7 +43,7 @@ from matcher.section_score import (
 # them by name. The live values come from config.current_section_weights(),
 # which also carries phrase/rhythm/structure terms — those ship at
 # zero until a library has been re-analysed for the P2.1 columns they read.
-W_LABEL = 0.40
+W_LABEL = 0.0
 W_DURATION = 0.35
 W_VOCAL = 0.25
 
@@ -103,7 +103,13 @@ def bars_in(seconds: float, bpm: Optional[float]) -> Optional[float]:
 
 def _loop_fit(v_bars: float, b_bars: float):
     """(fit, repeats): the bed looped 1..MAX_LOOP_REPEATS times against the
-    vocal, the best cover. The one loop phrase_fit and the hot path share."""
+    vocal, the best cover. The one loop phrase_fit and the hot path share.
+
+    A longer bed is measured the same way round: 16 bars of vocal over a
+    32-bar drop is a clean half of it, as 32 over 16 is a clean loop. Charging
+    for the bars left over kept nearly every drop out of the list."""
+    if b_bars > v_bars:
+        return _loop_fit(b_bars, v_bars)[0], 1
     best_fit, best_reps = 0.0, 1
     for reps in range(1, MAX_LOOP_REPEATS + 1):
         covered = b_bars * reps
@@ -266,14 +272,13 @@ def _score_statics(vs: tuple, bs: tuple, vocal: Dict, inst: Dict, stretch: float
 
 
 def usable_sections(sections: List[Dict], vocal_side: bool) -> List[Dict]:
-    """The sections worth layering on one side, in the Plan's own order.
+    """The sections worth layering on one side, loudest first.
 
     Precomputed once per song by the scorer: _pick_sections filters and sorts,
     and re-running it inside a loop over 800k candidate pairs would cost more
     than the scoring does.
     """
-    priority = _VOCAL_LABEL_PRIORITY if vocal_side else _INST_LABEL_PRIORITY
-    return _pick_sections(sections or [], priority, vocal_side=vocal_side)
+    return _pick_sections(sections or [], {}, vocal_side=vocal_side)
 
 
 def _index_of(section: Dict, fallback: int) -> int:
@@ -345,9 +350,10 @@ def top_section_pairs(vocal_sections: List[Dict], inst_sections: List[Dict],
 
 
 # How many of a vocal section's best bed sections (by section fit) are placed
-# and timed. Placement is cheap but not free, and the section fit already ranks
-# the musically plausible ones first.
-TIMED_CANDIDATES = 4
+# and timed. Placement is cheap but not free. Most 8- and 16-bar sections tie on
+# the fit, and a tie is settled by loudness, so a short list would quietly
+# leave the breakdowns out.
+TIMED_CANDIDATES = 8
 
 
 def timed_fit(score: float, placement: Dict, weight: float) -> float:
@@ -362,7 +368,7 @@ def place_pair(v: Dict, i: Dict, stretch: float, timing: Dict) -> Dict:
     from matcher.phrase_align import place_cached
     return place_cached(v, i, stretch, phrases=timing.get("vocal_phrases"),
                         tol_ms=timing.get("tol_ms", 25.0),
-                        ratios=timing.get("ratios", (0.25, 0.5, 1.0, 2.0, 4.0)),
+                        ratios=timing.get("ratios", (0.125, 0.25, 0.5, 1.0, 2.0, 4.0)),
                         cache=timing.get("_cache"))
 
 
@@ -394,7 +400,10 @@ def slot_terms(v: Dict, i: Dict, stretch: float, placement: Dict,
     phrase, err_ms = slot_phrase_fit(
         placement, v, i, stretch, timing.get("vocal_phrases"),
         bed_phrases(timing, i), timing.get("_cache"))
-    return {"slot": slot_score(occupancy, phrase, register),
+    # A bed section with no phrase of its own (err_ms None) has no starts to
+    # miss: stored as the known 0 it is, never scored against the pair.
+    return {"slot": slot_score(occupancy, None if err_ms is None else phrase,
+                               register),
             "slot_occupancy": occupancy, "slot_phrase_match": phrase,
             "slot_register": register, "slot_phrase_err_ms": err_ms}
 
@@ -403,13 +412,11 @@ def _timed_section_pairs(v_use, i_use, stretch, bpm, limit, weights, patterns,
                          timing: Dict, lazy: bool = False) -> List[Dict]:
     w = float(timing.get("weight", 0.3))
     ws = float(timing.get("slot_weight", 0.0))
-    shift = timing.get("shift")
     stats = timing.setdefault("stats", {})
     cache = timing.get("_cache")
     rate = max(float(stretch or 1.0), 1e-6)
     bar_len = _bar_len(bpm)
     bed_statics = [_statics(i, False, cache) for i in i_use]
-    bed_ceilings = [slot_ceiling(i) for i in i_use] if ws else None
     # No timing score is above 1 and no slot above its ceiling, so a bed
     # section whose fit could not beat the best already placed even on a
     # perfect grid is not placed at all. It only ever skips work: a section
@@ -422,18 +429,13 @@ def _timed_section_pairs(v_use, i_use, stretch, bpm, limit, weights, patterns,
         for ii, i in enumerate(i_use):
             sc = _score_statics(vs, bed_statics[ii], v, i, stretch, rate,
                                 bpm, bar_len, weights, patterns)
-            # Which bed sections are worth placing: the section fit, with what
-            # the slot is known to be before a placement (its phrase part
-            # neutral) — or the bed's sung chorus never reaches the shortlist.
-            lead = sc if not ws else slot_fit(
-                sc, slot_score(slot_occupancy(i), None, slot_register(v, i, shift)), ws)
-            ranked.append((lead, sc, ii, i))
+            ranked.append((sc, ii, i))
         ranked.sort(key=lambda t: -t[0])
         best = None
-        for _lead, sc, ii, i in ranked[:TIMED_CANDIDATES]:
+        for sc, ii, i in ranked[:TIMED_CANDIDATES]:
             if best is not None and can_skip:
                 top = (1.0 - w) * sc + w
-                if (slot_fit(top, bed_ceilings[ii], ws) if ws else top) <= best[0]:
+                if (slot_fit(top, SLOT_CEILING, ws) if ws else top) <= best[0]:
                     continue
             placement = place_pair(v, i, stretch, timing)
             if placement.get("timing_ok") == 0:
@@ -523,7 +525,7 @@ def _pair_row(v: Dict, i: Dict, vi: int, ii: int, score: float,
         # that has already won, and never moves a rank.
         if slot is None:
             slot = slot_terms(v, i, stretch, placement, timing)
-        extra["score_slot"] = round(slot["slot"], 4)
+        extra["score_slot"] = None if slot["slot"] is None else round(slot["slot"], 4)
         for key in ("slot_occupancy", "slot_phrase_match", "slot_register"):
             extra[key] = None if slot[key] is None else round(slot[key], 4)
         extra["slot_phrase_err_ms"] = slot["slot_phrase_err_ms"]
