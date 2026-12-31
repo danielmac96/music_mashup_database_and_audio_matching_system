@@ -773,6 +773,7 @@ def delete_song(song_id: int, db_path: Path = DB_PATH) -> Dict:
     # member or the group's count outruns the rows it can filter to.
     conn.execute("UPDATE crate_items SET song_id=NULL WHERE song_id=?", (song_id,))
     conn.execute("DELETE FROM embeddings WHERE song_id=?", (song_id,))
+    conn.execute("DELETE FROM song_bars WHERE song_id=?", (song_id,))
     conn.execute("DELETE FROM songs WHERE id=?", (song_id,))
     conn.commit()
     conn.close()
@@ -1600,6 +1601,8 @@ _CANDIDATE_INSERT_SQL = """INSERT INTO mashup_candidates (
        slot_phrase_err_ms,
        window_bars, vocal_window_bar, bed_window_bar, score_window,
        window_vocal_start, window_vocal_onset, window_vocal_end,
+       score_original, original_notes, original_balance, original_level,
+       original_shift, original_confidence,
        score_effort, effort_stretch, effort_pitch,
        effort_tempo_fold, effort_grid, effort_key_certainty, effort_downbeat,
        harmonic_shift, harmonic_confidence, bass_clash,
@@ -1611,7 +1614,7 @@ _CANDIDATE_INSERT_SQL = """INSERT INTO mashup_candidates (
    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
              ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
              ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
-             ?,?,?,?,?,?,?,?,?,?,?,?,?)
+             ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
    ON CONFLICT(combo_type, vocal_song_id, inst_song_id,
                COALESCE(vocal_section_idx, -1), COALESCE(inst_section_idx, -1))
    DO UPDATE SET
@@ -1657,6 +1660,12 @@ _CANDIDATE_INSERT_SQL = """INSERT INTO mashup_candidates (
        window_vocal_start=excluded.window_vocal_start,
        window_vocal_onset=excluded.window_vocal_onset,
        window_vocal_end=excluded.window_vocal_end,
+       score_original=excluded.score_original,
+       original_notes=excluded.original_notes,
+       original_balance=excluded.original_balance,
+       original_level=excluded.original_level,
+       original_shift=excluded.original_shift,
+       original_confidence=excluded.original_confidence,
        dropin_mask=excluded.dropin_mask,
        camelot_shift=excluded.camelot_shift,
        score_effort=excluded.score_effort,
@@ -1716,7 +1725,14 @@ SECTION_PAIR_COLUMNS = (
     "window_bars", "vocal_window_bar", "bed_window_bar", "score_window",
     # Where the window plays (phrase_align.play_spans), in the vocal's seconds.
     "window_vocal_start", "window_vocal_onset", "window_vocal_end",
+    # The bed against the vocal's own original, bar by bar (matcher/original.py).
+    "score_original", "original_notes", "original_balance", "original_level",
+    "original_shift", "original_confidence",
 )
+
+# What matcher/original.terms gives a placed pairing, as stored.
+ORIGINAL_COLUMNS = ("score_original", "original_notes", "original_balance",
+                    "original_level", "original_shift", "original_confidence")
 
 # The part of SECTION_PAIR_COLUMNS only a PLACED pairing has (the allin1
 # engine's section search): the slot and the phrase window.

@@ -211,11 +211,26 @@ def play_spans(placement: Dict, stretch: float) -> Optional[Dict]:
             "vocal_play_end": end_v, "bed_play_end": end_b}
 
 
+def landing_choices(vocal: Dict, bed: Dict, phrases, cache: Optional[Dict] = None,
+                    phrase: Optional[Dict] = None):
+    """(the vocal's phrase downbeat, the bed bars it may land on, their bar
+    lines) — what the original match compares before a landing is chosen."""
+    if cache is None:
+        d_v = (phrase or pick_vocal_phrase(vocal, phrases))["downbeat"]
+        dbs = _downbeats(bed)
+    else:
+        d_v = phrase["downbeat"] if phrase else _vocal_side(vocal, phrases, cache).d_v
+        dbs = _bed_side(bed, cache).dbs
+    bars = [k for k in LANDING_BARS if k < len(dbs)]
+    return d_v, bars, [dbs[k] for k in bars]
+
+
 def place(vocal: Dict, bed: Dict, stretch: float = 1.0,
           phrases: Optional[Sequence[Dict]] = None, tol_ms: float = 25.0,
           ratios: Sequence[float] = (0.125, 0.25, 0.5, 1.0, 2.0, 4.0),
           conform: str = "bed", phrase: Optional[Dict] = None,
-          landings: Optional[Sequence[int]] = None) -> Dict:
+          landings: Optional[Sequence[int]] = None,
+          order: Optional[Sequence[int]] = None) -> Dict:
     """Place one section pair (module docstring). Returns the stored fields:
 
       alignment_downbeat   the vocal bar line the pair hangs off (abs. secs)
@@ -232,8 +247,9 @@ def place(vocal: Dict, bed: Dict, stretch: float = 1.0,
     ``phrase`` and ``landings`` are the overlay's (matcher/overlay.py): a
     vocal phrase other than the first (a ``pick_vocal_phrase``-shaped dict)
     and the bed downbeat indexes to try in place of LANDING_BARS — one index
-    asks "what if it landed exactly there". Omitted, the placement is the
-    library run's, bit for bit.
+    asks "what if it landed exactly there". ``order`` is the bed bars to try,
+    best match first — the original match's (matcher/original.py); omitted,
+    LANDING_BARS, and the earliest that holds wins.
     """
     rate = max(float(stretch or 1.0), 1e-6)
     v_start = float(vocal.get("start_sec") or 0.0)
@@ -270,9 +286,9 @@ def place(vocal: Dict, bed: Dict, stretch: float = 1.0,
     pf = phrase_ratio_fit(vocal_bars, bed_bars, ratios)
 
     best = None
-    for k in (LANDING_BARS if landings is None else landings):
+    for k in (landings if landings is not None else (LANDING_BARS if order is None else order)):
         if k >= len(b_dbs) or k < 0:
-            break
+            continue
         land = b_dbs[k]
         b_rel = scale_grid([t for t in b_grid if t >= land - 1e-3],
                            1.0 if conform == "vocal" else rate, land)
@@ -280,7 +296,7 @@ def place(vocal: Dict, bed: Dict, stretch: float = 1.0,
         span = min(v_span, b_span)
         bar = (v_bar or b_bar or 2.0)
         if span < MIN_OVERLAP_BARS * bar * 0.95 and (k or landings is not None):
-            break                       # landing later leaves too little overlap
+            continue                    # landing later leaves too little overlap
         errs = grid_errors(v_rel, b_rel, span)
         if errs is None:
             cand = {"land": land, "mean": None, "max": None, "ok": None}
@@ -399,15 +415,16 @@ def _vocal_side(section: Dict, phrases, cache: Dict) -> _Vocal:
 def place_cached(vocal: Dict, bed: Dict, stretch: float = 1.0,
                  phrases: Optional[Sequence[Dict]] = None, tol_ms: float = 25.0,
                  ratios: Sequence[float] = (0.125, 0.25, 0.5, 1.0, 2.0, 4.0),
-                 cache: Optional[Dict] = None) -> Dict:
+                 cache: Optional[Dict] = None,
+                 order: Optional[Sequence[int]] = None) -> Dict:
     """`place(..., conform="bed")`, bit for bit, with each side's own work kept
     in ``cache`` (a dict the caller owns for as long as the sections live)."""
     if cache is None:
-        return place(vocal, bed, stretch, phrases, tol_ms, ratios)
+        return place(vocal, bed, stretch, phrases, tol_ms, ratios, order=order)
     v = _vocal_side(vocal, phrases, cache)
     b = _bed_side(bed, cache)
     if not (v.fast and b.fast):
-        return place(vocal, bed, stretch, phrases, tol_ms, ratios)
+        return place(vocal, bed, stretch, phrases, tol_ms, ratios, order=order)
     if v.d_v is None or not b.n:
         return dict(v.empty)
     rate = max(float(stretch or 1.0), 1e-6)
@@ -422,14 +439,14 @@ def place_cached(vocal: Dict, bed: Dict, stretch: float = 1.0,
     a0, v_span, b_arr, b_end = v.a0, v.span, b.arr, b.end
     min_span = MIN_OVERLAP_BARS * (v.bar or b.bar or 2.0) * 0.95
     best = None
-    for k in LANDING_BARS:
+    for k in (LANDING_BARS if order is None else order):
         if k >= b.n:
-            break
+            continue
         land = b.dbs[k]
         b_rel = (b_arr[k:] - land) / rate
         span = min(v_span, (b_end - land) / rate)
         if span < min_span and k:
-            break                       # landing later leaves too little overlap
+            continue                    # landing later leaves too little overlap
         a = a0[:a0.searchsorted(span - 1e-3, "left")]
         bb = b_rel[:b_rel.searchsorted(span + 0.5, "right")]
         if len(a) < 2 or len(bb) < 2:

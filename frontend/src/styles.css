@@ -3112,6 +3112,7 @@ input, select { font-family: inherit; }
 .pc-whybar .w-match { background: var(--accent); }
 .pc-whybar .w-section { background: var(--bed); }
 .pc-whybar .w-slot { background: var(--dropin); }
+.pc-whybar .w-original { background: var(--vocal); }
 .pc-whybar .w-learned { background: var(--run-soft); }
 .pc-whybar .w-effort, .pc-whybar .neg { background: var(--fail); opacity: 0.85; }
 .pd-reads { padding: 4px 14px 6px; font-size: 12px; color: var(--fg-2); }

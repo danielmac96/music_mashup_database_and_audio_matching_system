@@ -330,9 +330,20 @@ SLOT_TYPICAL = 0.80
 # The most score_slot can be, for any vocal over any bed section — what a
 # pruned run bounds a pair with (matcher.match._score_pruned).
 SLOT_CEILING = 1.0
+# The same two for the original match (matcher/original.py): what a pairing that
+# cannot be compared is given — about what one that can averages, so it is
+# neither lifted nor marked down — and the most it can be.
+ORIGINAL_TYPICAL = 0.50
+ORIGINAL_CEILING = 1.0
 
 
-def slot_fit(fit: float, slot: Optional[float], weight: float) -> float:
-    """A section fit with the slot blended in, SLOT_TYPICAL standing in where
-    there is none."""
-    return (1.0 - weight) * fit + weight * (SLOT_TYPICAL if slot is None else slot)
+def slot_fit(fit: float, slot: Optional[float], weight: float,
+             original: Optional[float] = None, original_weight: float = 0.0) -> float:
+    """A timed section fit with the slot and the original match blended in, each
+    at its own share; SLOT_TYPICAL and ORIGINAL_TYPICAL stand in where a
+    pairing has none. The one copy of that blend."""
+    out = (max(0.0, 1.0 - weight - original_weight) * fit
+           + weight * (SLOT_TYPICAL if slot is None else slot))
+    if original_weight:
+        out += original_weight * (ORIGINAL_TYPICAL if original is None else original)
+    return out

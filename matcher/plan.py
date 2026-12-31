@@ -196,10 +196,10 @@ def _with_option_harmony(opt: Dict, vocal_sections: List[Dict],
                          unsure_below: Optional[float] = None) -> None:
     """Annotate one timing option with its own measured harmony, in the column
     names a scored candidate row uses, plus the shift it plays."""
-    from matcher.harmony import section_harmony
+    from matcher.harmony import pair_harmony
 
-    h = section_harmony(_section_at(vocal_sections, opt.get("vocal_section_idx")),
-                        _section_at(inst_sections, opt.get("inst_section_idx")))
+    h = pair_harmony(_section_at(vocal_sections, opt.get("vocal_section_idx")),
+                     _section_at(inst_sections, opt.get("inst_section_idx")), opt)
     if h["known"]:
         opt["harmonic_shift"] = h["shift"]
         opt["score_key"] = round(h["harmonic_fit"], 4)
@@ -287,17 +287,18 @@ def build_mashup_plan(vocal_song_id: int, inst_song_id: int,
     # one row per VOCAL section, so the options never offer the same chorus over
     # two different drops — that cap is what stops scoring multiplying the
     # candidates table, and relaxing it here would mean re-ranking by hand.
-    from matcher.sections import top_section_pairs
+    from matcher.sections import place_pair, top_section_pairs
 
     # In the allin1 engine the options are phrase-placed and timing-gated
     # exactly as the stored rows are (matcher/sections._timed_section_pairs),
     # so the bed offset Studio suggests is the one the row was scored on.
     from matcher.match import run_engine, timing_for
     _engine, timing_base = run_engine(db)
+    timing = timing_for(timing_base, vocal_song_id, db, shift)
     section_options = top_section_pairs(
         v_sections, i_sections, stretch or 1.0, bpm=v_bpm or None,
         limit=SECTION_OPTION_LIMIT,
-        timing=timing_for(timing_base, vocal_song_id, db),
+        timing=timing,
     )
 
     # Each timing option carries its own measured harmony: the best transpose
@@ -316,12 +317,14 @@ def build_mashup_plan(vocal_song_id: int, inst_song_id: int,
     # estimate when either section has no stored chroma.
     harmony = None
     if pairings:
-        from matcher.harmony import section_harmony
+        from matcher.harmony import pair_harmony
         v_sec = next((s for s in v_sections
                       if s.get("start_sec") == pairings[0]["vocal_start"]), None)
         i_sec = next((s for s in i_sections
                       if s.get("start_sec") == pairings[0]["inst_start"]), None)
-        h = section_harmony(v_sec, i_sec)
+        placed = (place_pair(v_sec, i_sec, stretch or 1.0, timing)
+                  if timing is not None and v_sec and i_sec else None)
+        h = pair_harmony(v_sec, i_sec, placed)
         if h["known"]:
             harmony = h
             shift = h["shift"]

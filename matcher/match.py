@@ -1434,6 +1434,34 @@ def _score_all_pairs(db_path=None, bpm_max_diff: Optional[float] = None,
             _usable_cache[key] = usable_sections(_sections(song_id), vocal_side)
         return _usable_cache[key]
 
+    looked: dict = {}                        # the last pair _loose compared
+
+    def _loose(top: dict, bed: dict, scores: dict) -> float:
+        """How much of a pair's ceiling (_score_pruned) the original match
+        rules out: the ceiling took a perfect one, and comparing the two songs
+        — a fraction of the cost of placing them — says how good it can be."""
+        if TIMING_BASE is None or not TIMING_BASE["original_weight"]:
+            return 0.0
+        from matcher.harmony import ORIGINAL_SHARE
+        from matcher.sections import compare_songs
+        looked.clear()
+        v_use, i_use = _usable(top["song_id"], True), _usable(bed["song_id"], False)
+        bars = TIMING_BASE["_bars"]
+        if not v_use or not i_use or bars.get(top["song_id"]) is None \
+                or bars.get(bed["song_id"]) is None:
+            return 0.0
+        seen, best, notes = compare_songs(
+            v_use, i_use, compute_stretch_factor(top.get("bpm"), bed.get("bpm")) or 1.0,
+            timing_for(TIMING_BASE, top["song_id"], db))
+        looked[(top["song_id"], bed["song_id"])] = seen
+        if best is None:
+            return 0.0
+        sw = cfg["section_weight"]
+        spare = (sw * TIMING_BASE["original_weight"] * max(0.0, 1.0 - best)
+                 + (1.0 - sw) * VOCAL_WEIGHTS.get("key_score", 0.0)
+                 * ORIGINAL_SHARE * (1.0 - notes))
+        return max(0.0, spare * (1.0 - EFFORT_WEIGHT * (scores.get("score_effort") or 0.0)))
+
     def _section_pairs(top: dict, bed: dict) -> list:
         """Every section pairing worth a row for these two songs (E.3).
 
@@ -1458,7 +1486,8 @@ def _score_all_pairs(db_path=None, bpm_max_diff: Optional[float] = None,
                                         compute_semitone_shift(
                                             str(top.get("camelot") or ""),
                                             str(bed.get("camelot") or ""))),
-                                    lazy=TIMING_BASE is not None)
+                                    lazy=TIMING_BASE is not None,
+                                    compared=looked.get((top["song_id"], bed["song_id"])))
         return out
 
     def _price(top, bed, scores, seq: tuple, combo_type, row_scorer,
@@ -1540,12 +1569,15 @@ def _score_all_pairs(db_path=None, bpm_max_diff: Optional[float] = None,
     can_overflow = sum(len(t.feats) * len(b.feats) for t, b in passes) \
         * max(1, MAX_SECTION_PAIRS_PER_SONG_PAIR) > max_rows
     slot_weight = float(TIMING_BASE["slot_weight"]) if TIMING_BASE is not None else 0.0
+    original_weight = float(TIMING_BASE["original_weight"]) if TIMING_BASE is not None else 0.0
     pruned = PRUNE_RUNS and can_overflow \
         and 0.0 <= timing_weight <= 1.0 and 0.0 <= slot_weight <= 1.0 \
+        and 0.0 <= original_weight <= 1.0 \
         and all(w >= 0 for w in SECTION_WEIGHTS_RUN.values())
 
     def _load_phrases(vocal_ids) -> None:
-        """Every song's phrases in one read, into the run's timing context:
+        """Every song's phrases, and its bars for the original match, in one
+        read each, into the run's timing context:
         the vocal's own (timing_for) and the bed's — the vocal it used to
         carry, which the slot reads (sections.bed_phrases)."""
         if TIMING_BASE is None:
@@ -1554,6 +1586,10 @@ def _score_all_pairs(db_path=None, bpm_max_diff: Optional[float] = None,
         if missing:
             from database.alignment import phrases_for_songs
             TIMING_BASE["_phrases"].update(phrases_for_songs(missing, db_path=db))
+        missing = set(vocal_ids) - set(TIMING_BASE["_bars"])
+        if missing and TIMING_BASE["original_weight"]:
+            from matcher.original import bars_for_songs
+            TIMING_BASE["_bars"].update(bars_for_songs(missing, _sections, db_path=db))
 
     fit_sample: List[tuple] = []             # (score_slot or None, score_section)
 
@@ -1621,7 +1657,9 @@ def _score_all_pairs(db_path=None, bpm_max_diff: Optional[float] = None,
             weights=VOCAL_WEIGHTS, section_weights=SECTION_WEIGHTS_RUN,
             section_weight=cfg["section_weight"], effort_weight=EFFORT_WEIGHT,
             timing_weight=timing_weight if TIMING_BASE is not None else None,
-            slot_weight=slot_weight, cache=RUN_CACHE, reserve=reserve,
+            slot_weight=slot_weight, original_weight=original_weight,
+            bars=TIMING_BASE["_bars"] if TIMING_BASE is not None else {},
+            cache=RUN_CACHE, reserve=reserve, loose=_loose,
             sample=_sample_fits, progress=progress)
 
     # ── instrumental over instrumental ────────────────────────────────────────
@@ -1736,16 +1774,17 @@ def _score_pruned(passes, gate: dict, keeper: _TopRows, usable, price, *,
                   weights: Dict, section_weights: Dict[str, float],
                   section_weight: float, effort_weight: float,
                   timing_weight: Optional[float], cache: dict,
-                  slot_weight: float = 0.0, reserve: Optional[_Reserve] = None,
-                  sample=None, progress=None) -> dict:
+                  slot_weight: float = 0.0, original_weight: float = 0.0,
+                  bars: Optional[dict] = None, reserve: Optional[_Reserve] = None,
+                  loose=None, sample=None, progress=None) -> dict:
     """Price the vocal-over-instrumental pairs of a run that can overflow the
     row cap, most promising first, and stop when nothing left can be kept.
 
     Every gated song pair gets a CEILING — the most any of its rows could
     total: its own song terms, with the key term at the best harmony its
     sections' chroma could measure (_harmony_ceiling), a free transpose, the
-    best voice its sections offer, a perfect duration fit, a perfect grid
-    and a perfect slot. Pairs are then priced exactly, in tiers of falling ceiling;
+    best voice its sections offer, a perfect duration fit, a perfect grid,
+    a perfect slot and a perfect original match. Pairs are then priced exactly, in tiers of falling ceiling;
     once ``keeper`` is full its cut only rises, a pair whose ceiling is under
     the cut is skipped, and the run ends when the cut reaches the next tier's
     ceiling. The gate and every row's arithmetic are untouched, so the rows
@@ -1755,7 +1794,9 @@ def _score_pruned(passes, gate: dict, keeper: _TopRows, usable, price, *,
     Returns {"pairs", "priced"}: gated song pairs, and how many were priced.
     """
     from matcher.effort import EFFORT_WEIGHTS
-    from matcher.section_score import SLOT_CEILING
+    from matcher.harmony import ORIGINAL_SHARE
+    from matcher.section_score import (ORIGINAL_CEILING, ORIGINAL_TYPICAL,
+                                       SLOT_CEILING, slot_fit)
     w_key = weights.get("key_score", 0)
     w_pitch = EFFORT_WEIGHTS["pitch_cost"]
     # The terms a section's own statics cannot bound are bounded by 1.
@@ -1777,6 +1818,9 @@ def _score_pruned(passes, gate: dict, keeper: _TopRows, usable, price, *,
                                        section_weights, cache)
         v_mat, v_spans, v_unknown = _chroma_rows(top.feats, usable, True, cache)
         b_mat, b_spans, b_unknown = _chroma_rows(bed.feats, usable, False, cache)
+        top_bars, bed_bars = (
+            np.array([original_weight > 0 and (bars or {}).get(f["song_id"]) is not None
+                      for f in side.feats], dtype=bool) for side in (top, bed))
         ub = np.full((len(top.feats), len(bed.feats)), -np.inf, dtype=np.float32)
         for rows, keep, t in _iter_scored_pairs(
                 top, bed, **gate, terms_only=True,
@@ -1787,12 +1831,18 @@ def _score_pruned(passes, gate: dict, keeper: _TopRows, usable, price, *,
             unknown = (v_unknown[rows][:, None] | b_unknown[None, :]) \
                 | ~np.isfinite(measured)
             key_ub = np.where(unknown, np.maximum(measured, t["key"]), measured)
+            # Where the original match can speak it has a share of the key term
+            # (all of it without chroma), and may choose any transpose.
+            compared = top_bars[rows][:, None] & bed_bars[None, :]
+            key_ub = np.where(compared, np.where(
+                unknown, 1.0, (1.0 - ORIGINAL_SHARE) * key_ub + ORIGINAL_SHARE), key_ub)
             whole = t["fit"] + w_key * (key_ub - t["key"])
             fit_ub = a_v[rows][:, None] + b_b[None, :] + open_terms
             if timing_weight is not None:
                 fit_ub = (1.0 - timing_weight) * fit_ub + timing_weight
-                # ...and the slot at the most it can be.
-                fit_ub = (1.0 - slot_weight) * fit_ub + slot_weight * SLOT_CEILING
+                # ...and the slot and the original match at the most they can be.
+                fit_ub = slot_fit(fit_ub, SLOT_CEILING, slot_weight, np.where(
+                    compared, ORIGINAL_CEILING, ORIGINAL_TYPICAL), original_weight)
             effort_lb = np.maximum(
                 t["effort"] - w_pitch * t["parts"]["pitch_cost"] - 2e-4, 0.0)
             bound = (((1.0 - section_weight) * whole + section_weight * fit_ub)
@@ -1843,7 +1893,7 @@ def _score_pruned(passes, gate: dict, keeper: _TopRows, usable, price, *,
             want = cum + step
     edges.append(-np.inf)
 
-    priced, hi = 0, np.inf
+    priced, ruled_out, hi = 0, 0, np.inf
     for lo in edges:
         for p, (top, bed) in enumerate(passes):
             ub = ceilings[p]
@@ -1858,6 +1908,10 @@ def _score_pruned(passes, gate: dict, keeper: _TopRows, usable, price, *,
                 cut = keeper.floor()
                 if cut is not None and ub[ti, bi] < cut:
                     continue                # the cut rose since this block began
+                if cut is not None and loose is not None \
+                        and ub[ti, bi] - loose(top.feats[ti], bed.feats[bi], scores) < cut:
+                    ruled_out += 1          # its original match cannot be good enough
+                    continue
                 price(top.feats[ti], bed.feats[bi], scores, (p, ti, bi))
                 ub[ti, bi] = -np.inf        # priced: never selected again
                 priced += 1
@@ -1945,9 +1999,11 @@ def _score_pruned(passes, gate: dict, keeper: _TopRows, usable, price, *,
                 # A picked pair the gate keeps out is never priced: spent.
                 ub[want] = -np.inf
     log.info("  pruned run: %d of %d gated song pairs priced (%d for the cap, "
-             "cut %s; %d for each track's own best partners)",
-             priced, n_pairs, capped, keeper.floor(), priced - capped)
-    return {"pairs": n_pairs, "priced": priced, "for_reserve": priced - capped}
+             "cut %s; %d for each track's own best partners); %d more ruled out by "
+             "their original match",
+             priced, n_pairs, capped, keeper.floor(), priced - capped, ruled_out)
+    return {"pairs": n_pairs, "priced": priced, "for_reserve": priced - capped,
+            "ruled_out": ruled_out}
 
 
 # ── The segmentation engine (readme §5.7) ─────────────────────────────────────
@@ -1969,11 +2025,16 @@ def run_engine(db, cfg: Optional[dict] = None, engine: Optional[str] = None):
         "weight": current_float("timing_weight"),
         # The vacated slot (readme §5.7): its share of a placed pairing's fit.
         "slot_weight": current_float("slot_weight"),
+        # The original match (matcher/original.py): its share of the same fit.
+        "original_weight": current_float("original_weight"),
         "_db": db,
+        "_engine": engine,
         "ratios": TIMING_PHRASE_RATIOS,
         "engine_version": ver,
         "stats": {},
         "_phrases": {},
+        # {song_id: its bars} (sections.song_bars).
+        "_bars": {},
         # Per-section work the placement and the section fit would otherwise
         # redo for every partner (matcher/phrase_align.place_cached). Lives as
         # long as this context, i.e. one run.
@@ -2165,7 +2226,8 @@ def _apply_measured_harmony(top: dict, bed: dict, scores: dict,
                             section_pair: dict, sections_of,
                             weights: Dict, effort_weight: float,
                             cache: Optional[dict] = None) -> None:
-    """Replace the Camelot key_score with the MEASURED harmonic fit (Phase E).
+    """Replace the Camelot key_score with the MEASURED harmonic fit
+    (harmony.pair_harmony: the original match's transpose where there is one).
 
     The block scorer works on whole-track Camelot codes because that is what
     vectorises. Once the winning section pair is known, the two sections'
@@ -2176,7 +2238,7 @@ def _apply_measured_harmony(top: dict, bed: dict, scores: dict,
     row carries — and does nothing at all when either section has no chroma, so
     a library analysed before Phase E ranks exactly as before.
     """
-    from matcher.harmony import section_harmony
+    from matcher.harmony import pair_harmony
 
     v_idx = section_pair.get("vocal_section_idx")
     b_idx = section_pair.get("inst_section_idx")
@@ -2190,7 +2252,7 @@ def _apply_measured_harmony(top: dict, bed: dict, scores: dict,
     b_sec = section_pair.get("_i") or next(
         (s for s in sections_of(bed["song_id"])
          if s.get("section_index") == b_idx), None)
-    h = section_harmony(v_sec, b_sec, cache=cache)
+    h = pair_harmony(v_sec, b_sec, section_pair, cache=cache)
     if not h["known"]:
         return
 

@@ -220,4 +220,41 @@ def section_harmony(vocal_section: Optional[dict],
     }
 
 
+# How much of a pair's key term the original match carries where it was measured;
+# the rest is the vocal's own notes over the new bed.
+ORIGINAL_SHARE = 0.5
+
+
+def pair_harmony(vocal_section: Optional[dict], bed_section: Optional[dict],
+                 placed: Optional[dict] = None,
+                 cache: Optional[dict] = None) -> Dict:
+    """``section_harmony``, with the original match's word on it when the
+    pairing carries one (``original_notes`` / ``original_shift``,
+    matcher/original.py). The transpose is then the original match's — the one
+    that puts the new bed's chords and bass on those the vocal was written over,
+    a far sharper reading than a melody's notes — the vocal's notes are judged
+    at that transpose, and the fit is half each."""
+    h = section_harmony(vocal_section, bed_section, cache=cache)
+    notes = (placed or {}).get("original_notes")
+    shift = (placed or {}).get("original_shift")
+    if notes is None or shift is None:
+        return h
+    shift = int(shift)
+    fit, clash = float(notes), {"clash": False, "advice": None}
+    v = _vec_of(_side_chroma(vocal_section, "chroma_vocal"), cache)
+    b = _vec_of(_side_chroma(bed_section, "chroma_bed"), cache)
+    if h["known"]:
+        raw = float(np.clip((float(b[_ROTATIONS[shift % N_PITCH_CLASSES]] @ v) + 1.0) / 2.0,
+                            0.0, 1.0))
+        clash = bass_clash(_side_chroma(vocal_section, "chroma_vocal"),
+                           (bed_section or {}).get("bass_chroma"), shift, cache)
+        if clash["clash"]:
+            raw *= 1.0 - BASS_CLASH_PENALTY
+        fit = (1.0 - ORIGINAL_SHARE) * raw + ORIGINAL_SHARE * fit
+    return {"harmonic_fit": fit, "raw_fit": fit, "shift": shift,
+            "confidence": float((placed or {}).get("original_confidence") or 0.0),
+            "known": True, "bass_clash": clash["clash"], "advice": clash["advice"],
+            "is_clash": fit < CLASH_THRESHOLD}
+
+
 _TRANSPOSE_COST = _transpose_costs()

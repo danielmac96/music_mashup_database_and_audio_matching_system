@@ -31,6 +31,10 @@ from matcher.section_score import (
     slot_register, slot_score,
 )
 
+# models.ORIGINAL_COLUMNS, spelled here: `matcher` reads the database lazily.
+ORIGINAL_COLUMNS = ("score_original", "original_notes", "original_balance",
+                    "original_level", "original_shift", "original_confidence")
+
 # What a section pair is judged on. Deliberately only what a `sections` row
 # can actually answer:
 #   label     — what the two sections are called: stored, never weighted
@@ -293,11 +297,12 @@ def top_section_pairs(vocal_sections: List[Dict], inst_sections: List[Dict],
                       weights: Optional[Dict[str, float]] = None,
                       patterns: Optional[List[Dict]] = None,
                       timing: Optional[Dict] = None,
-                      lazy: bool = False) -> List[Dict]:
+                      lazy: bool = False, compared=None) -> List[Dict]:
     """The best `limit` (vocal section x bed section) pairs, best first (E.3).
 
     ``lazy`` (with ``timing`` only): rows come back as _lazy_row — priced, but
     not yet in their stored shape; call ``row["_row"]()`` for that.
+    ``compared`` is compare_songs' first answer, when the run already has it.
 
     ``timing`` (the allin1 engine; None otherwise, and then nothing below
     changes): {"tol_ms", "weight", "ratios", "vocal_phrases", "stats",
@@ -332,7 +337,7 @@ def top_section_pairs(vocal_sections: List[Dict], inst_sections: List[Dict],
 
     if timing is not None:
         return _timed_section_pairs(v_use, i_use, stretch, bpm, limit, weights,
-                                    patterns, timing, lazy=lazy)
+                                    patterns, timing, lazy=lazy, compared=compared)
 
     scored = []
     for vi, v in enumerate(v_use):
@@ -354,6 +359,8 @@ def top_section_pairs(vocal_sections: List[Dict], inst_sections: List[Dict],
 # the fit, and a tie is settled by loudness, so a short list would quietly
 # leave the breakdowns out.
 TIMED_CANDIDATES = 8
+# Fewer are needed once the original match has put them in order.
+COMPARED_CANDIDATES = 4
 
 
 def timed_fit(score: float, placement: Dict, weight: float) -> float:
@@ -364,12 +371,105 @@ def timed_fit(score: float, placement: Dict, weight: float) -> float:
     return (1.0 - weight) * score + weight * st
 
 
-def place_pair(v: Dict, i: Dict, stretch: float, timing: Dict) -> Dict:
-    from matcher.phrase_align import place_cached
-    return place_cached(v, i, stretch, phrases=timing.get("vocal_phrases"),
-                        tol_ms=timing.get("tol_ms", 25.0),
-                        ratios=timing.get("ratios", (0.125, 0.25, 0.5, 1.0, 2.0, 4.0)),
-                        cache=timing.get("_cache"))
+def original_landings(v: Dict, beds: List[Dict], stretch: float, timing: Dict,
+                      phrase: Optional[Dict] = None,
+                      landings: Optional[List[int]] = None) -> List[Optional[tuple]]:
+    """For each bed section (all of one song), (how it compares with the vocal's
+    own original at each bar the vocal may land on, those bars, their times, the
+    most score_original could be at any of them) — None where it cannot be compared. One call for them all: they share the
+    vocal's side, and the comparison is most of a run's cost."""
+    none: List[Optional[tuple]] = [None] * len(beds)
+    if not beds or not timing.get("original_weight"):
+        return none
+    own, new = song_bars(timing, v), song_bars(timing, beds[0])
+    if own is None or new is None:
+        return none
+    from matcher import original
+    from matcher.phrase_align import _downbeats, landing_choices
+    d_v, parts, at, ends = None, [], [], []
+    for bed in beds:
+        d_v, bars, lands = landing_choices(v, bed, timing.get("vocal_phrases"),
+                                           timing.get("_cache"), phrase)
+        if landings is not None:
+            dbs = _downbeats(bed)
+            bars = [k for k in landings if 0 <= k < len(dbs)]
+            lands = [dbs[k] for k in bars]
+        parts.append((len(at), len(at) + len(lands), bars, lands))
+        at += lands
+        ends += [float(bed.get("end_sec") or 0.0)] * len(lands)
+    if d_v is None:
+        return none
+    found = original.compare(own, new, d_v, float(v.get("end_sec") or 0.0), at, ends,
+                             max(float(stretch or 1.0), 1e-6))
+    if found is None:
+        return none
+    tops = found.ceilings()
+    return [(found.part(lo, hi), bars, lands, max(tops[lo:hi])) if hi > lo else None
+            for lo, hi, bars, lands in parts]
+
+
+def compare_songs(v_use: List[Dict], i_use: List[Dict], stretch: float, timing: Dict):
+    """(original_landings of every usable vocal section against the song's bed
+    sections, the most score_original and the most original_notes any of them
+    could be) — what a pruned run reads before it decides to place a pair. The
+    two bounds are None when some pairing cannot be compared."""
+    seen = [original_landings(v, i_use, stretch, timing) for v in v_use]
+    every = [x for row in seen for x in row]
+    if not every or any(x is None or max(x[0].net) < 0.0 for x in every):
+        return seen, None, None
+    return seen, max(x[3] for x in every), max(float(x[0].notes().max()) for x in every)
+
+
+_UNREAD = object()
+
+
+def place_pair(v: Dict, i: Dict, stretch: float, timing: Dict,
+               phrase: Optional[Dict] = None,
+               landings: Optional[List[int]] = None, compared=_UNREAD) -> Dict:
+    """One section pair placed (phrase_align.place), with how the bed compares
+    with the vocal's own original there (matcher/original.terms, the
+    ORIGINAL_COLUMNS) on the same dict.
+
+    The landing bar is the one where the two beds agree best of those that
+    hold the timing gate. ``phrase`` and ``landings`` are the overlay's;
+    ``compared`` is this bed's entry of original_landings, when the caller
+    already has it."""
+    from matcher.phrase_align import place, place_cached
+    if compared is _UNREAD:
+        compared = original_landings(v, [i], stretch, timing, phrase, landings)[0]
+    phrases, cache = timing.get("vocal_phrases"), timing.get("_cache")
+    tol = timing.get("tol_ms", 25.0)
+    ratios = timing.get("ratios", (0.125, 0.25, 0.5, 1.0, 2.0, 4.0))
+    order = compared[0].order(compared[1]) if compared and landings is None else None
+    if phrase is None and landings is None:
+        out = place_cached(v, i, stretch, phrases=phrases, tol_ms=tol, ratios=ratios,
+                           cache=cache, order=order)
+    else:
+        out = place(v, i, stretch, phrases, tol, ratios, phrase=phrase, landings=landings,
+                    order=order)
+    if compared and out.get("bed_landing_sec") is not None:
+        from matcher import original
+        found, _bars, lands, _top = compared
+        at = min(range(len(lands)), key=lambda k: abs(lands[k] - out["bed_landing_sec"]))
+        got = found.at(at)
+        if got is not None:
+            out.update(original.terms(got, v, i))
+    return out
+
+
+def song_bars(timing: Dict, section: Dict):
+    """The bars of a section's own song (matcher/original.SongBars) from the
+    run's timing context, read once per song; None when there are none."""
+    store, song_id = timing.get("_bars"), section.get("song_id")
+    if store is None or song_id is None:
+        return None
+    if song_id not in store:
+        from database.models import get_sections
+        from matcher.original import bars_for_songs
+        db, engine = timing.get("_db"), timing.get("_engine")
+        store.update(bars_for_songs(
+            [song_id], lambda s: get_sections(s, db_path=db, engine=engine), db_path=db))
+    return store[song_id]
 
 
 def bed_phrases(timing: Dict, bed: Dict):
@@ -391,12 +491,14 @@ def slot_terms(v: Dict, i: Dict, stretch: float, placement: Dict,
     """The vacated-slot term for one PLACED pairing (readme §5.7): its three
     parts as stored, and ``slot`` — the unrounded blend the fit takes.
 
-    The register is read after the transpose the section search knows: the
-    Camelot estimate for the two songs (``timing["shift"]``, recipe.bed_shift's
-    fallback). The measured shift is not known until a pairing has won."""
+    The register is read after the transpose the section search knows: the one
+    the original match chose, else the Camelot estimate for the two songs
+    (``timing["shift"]``, recipe.bed_shift's fallback). The shift measured on
+    the vocal's own notes is not known until a pairing has won."""
     from matcher.phrase_align import slot_phrase_fit
     occupancy = slot_occupancy(i)
-    register = slot_register(v, i, timing.get("shift"))
+    shift = placement.get("original_shift")
+    register = slot_register(v, i, timing.get("shift") if shift is None else shift)
     phrase, err_ms = slot_phrase_fit(
         placement, v, i, stretch, timing.get("vocal_phrases"),
         bed_phrases(timing, i), timing.get("_cache"))
@@ -408,20 +510,35 @@ def slot_terms(v: Dict, i: Dict, stretch: float, placement: Dict,
             "slot_register": register, "slot_phrase_err_ms": err_ms}
 
 
+def placed_fit(fit: float, v: Dict, i: Dict, stretch: float, placement: Dict,
+               timing: Dict):
+    """(fit, slot): a timed fit with what only a PLACED pairing can say blended
+    in — the slot and the original match — and the slot terms it was priced
+    with. The library run, Segments and the overlay all blend here."""
+    ws = float(timing.get("slot_weight") or 0.0)
+    wo = float(timing.get("original_weight") or 0.0)
+    slot = slot_terms(v, i, stretch, placement, timing) if ws else None
+    if not ws and not wo:
+        return fit, None
+    return slot_fit(fit, slot["slot"] if slot else None, ws,
+                    placement.get("score_original"), wo), slot
+
+
 def _timed_section_pairs(v_use, i_use, stretch, bpm, limit, weights, patterns,
-                         timing: Dict, lazy: bool = False) -> List[Dict]:
+                         timing: Dict, lazy: bool = False, compared=None) -> List[Dict]:
     w = float(timing.get("weight", 0.3))
     ws = float(timing.get("slot_weight", 0.0))
+    wo = float(timing.get("original_weight", 0.0))
     stats = timing.setdefault("stats", {})
     cache = timing.get("_cache")
     rate = max(float(stretch or 1.0), 1e-6)
     bar_len = _bar_len(bpm)
     bed_statics = [_statics(i, False, cache) for i in i_use]
-    # No timing score is above 1 and no slot above its ceiling, so a bed
-    # section whose fit could not beat the best already placed even on a
+    # No timing score is above 1, no slot above its ceiling and no original
+    # match above what the comparison found, so a bed section whose fit could not beat the best already placed even on a
     # perfect grid is not placed at all. It only ever skips work: a section
     # with nothing placed yet is always tried.
-    can_skip = 0.0 <= w <= 1.0 and 0.0 <= ws <= 1.0
+    can_skip = 0.0 <= w <= 1.0 and 0.0 <= ws <= 1.0 and 0.0 <= wo <= 1.0
     scored = []
     for vi, v in enumerate(v_use):
         vs = _statics(v, True, cache)
@@ -431,27 +548,34 @@ def _timed_section_pairs(v_use, i_use, stretch, bpm, limit, weights, patterns,
                                 bpm, bar_len, weights, patterns)
             ranked.append((sc, ii, i))
         ranked.sort(key=lambda t: -t[0])
+        # The most each could come to once placed, and those are tried first:
+        # the original match is known before the placement is.
+        looks = (compared[vi] if compared is not None
+                 else original_landings(v, i_use, stretch, timing))
+        tries = []
+        for at, (sc, ii, i) in enumerate(ranked):
+            seen = looks[ii]
+            top = slot_fit((1.0 - w) * sc + w, SLOT_CEILING, ws,
+                           seen[3] if seen else None, wo)
+            tries.append((top, at, sc, ii, i, seen))
+        tries.sort(key=lambda t: (-t[0], t[1]))
         best = None
-        for sc, ii, i in ranked[:TIMED_CANDIDATES]:
-            if best is not None and can_skip:
-                top = (1.0 - w) * sc + w
-                if (slot_fit(top, SLOT_CEILING, ws) if ws else top) <= best[0]:
-                    continue
-            placement = place_pair(v, i, stretch, timing)
+        n_tries = COMPARED_CANDIDATES if any(looks) else TIMED_CANDIDATES
+        for top, at, sc, ii, i, seen in tries[:n_tries]:
+            if best is not None and can_skip and top < best[0]:
+                continue
+            placement = place_pair(v, i, stretch, timing, compared=seen)
             if placement.get("timing_ok") == 0:
                 continue                         # the timing gate
             fit = timed_fit(sc, placement, w)
-            slot = None
-            if ws:
-                slot = slot_terms(v, i, stretch, placement, timing)
-                fit = slot_fit(fit, slot["slot"], ws)
-            if best is None or fit > best[0]:
-                best = (fit, (v, i, vi, ii, placement, slot))
+            fit, slot = placed_fit(fit, v, i, stretch, placement, timing)
+            if best is None or fit > best[0] or (fit == best[0] and at < best[2]):
+                best = (fit, (v, i, vi, ii, placement, slot), at)
         if best is None:
             stats["gated"] = stats.get("gated", 0) + 1
             continue
         stats["passed"] = stats.get("passed", 0) + 1
-        scored.append(best)
+        scored.append(best[:2])
     scored.sort(key=lambda pair: pair[0], reverse=True)
     if lazy:
         return [_lazy_row(v, i, vi, ii, sc, stretch, bpm, patterns, placement,
@@ -474,6 +598,7 @@ def _lazy_row(v, i, vi, ii, score, stretch, bpm, patterns, placement, timing,
         "inst_section_idx": _index_of(i, ii),
         "score_section": round(score, 4),
         "_v": v, "_i": i,
+        **{k: placement.get(k) for k in ORIGINAL_COLUMNS},
         "_row": lambda: _pair_row(v, i, vi, ii, score, stretch, bpm,
                                   patterns=patterns, placement=placement,
                                   timing=timing, slot=slot),
@@ -517,7 +642,8 @@ def _pair_row(v: Dict, i: Dict, vi: int, ii: int, score: float,
         aligned["alignment_offset"] = placement.get("alignment_offset")
         extra = {k: placement.get(k) for k in (
             "score_timing", "timing_ok", "timing_err_mean_ms", "timing_err_max_ms",
-            "vocal_phrase_start", "vocal_pickup_ms", "bed_landing_sec")}
+            "vocal_phrase_start", "vocal_pickup_ms", "bed_landing_sec",
+            *ORIGINAL_COLUMNS)}
     if placement is not None and timing is not None:
         # The slot the fit was priced with (slot_terms) — measured here for a
         # row that was placed without one — and the window to build. Only a

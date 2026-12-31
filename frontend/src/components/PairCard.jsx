@@ -39,8 +39,10 @@ export function metersOf(c) {
     ["Rhythm", "Per-bar onset profiles of the two sections", c.score_rhythm],
     ["Energy", "How close the two sections' energies are", c.score_energy_match],
     ["Slot", "How well the vocal replaces the one the bed section used to carry: "
-      + "how much it sang there, phrase starts on the same bars, the same register",
+      + "phrase starts on the same bars, the same register",
       c.score_slot],
+    ["Backing", "How like the vocal's own backing this bed is, bar by bar: chords and bass, tone, energy",
+      c.score_original],
   ];
 }
 
@@ -84,7 +86,8 @@ function PairingSteps({ c, index, count, onStep }) {
 }
 
 // "Why this pair" (master plan 3B): what drove the rank, as one thin bar —
-// the song-level match terms, the section fit, the vacated slot, the effort
+// the song-level match terms, the section fit, the vacated slot, the
+// match with the vocal's original backing, the effort
 // discount and the learned model's adjustment (score_total − score_rule), from
 // the per-term values on the row and the weights the dock ranked with
 // (why.whyTerms). It explains a rank; it never computes one.
@@ -92,6 +95,7 @@ const WHY_PARTS = [
   ["match", "match", "Song-level match terms: tempo, key / measured harmony, energy, room"],
   ["section", "section", "Section fit: length, voice, timing"],
   ["slot", "slot", "Lands like the bed's own vocal did: phrase starts and register"],
+  ["original", "original", "How like the vocal's own backing this bed is, bar by bar: chords, bass, tone, energy"],
   ["learned", "learned", "Your learned model's adjustment"],
   ["effort", "effort", "The effort discount: stretch, transpose, unsure grid"],
 ];

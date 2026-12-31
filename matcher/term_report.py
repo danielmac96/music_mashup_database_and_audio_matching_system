@@ -37,6 +37,11 @@ TERMS: List[Dict] = [
     # (not a SECTION_WEIGHTS key — it needs the placement). Its parts and the
     # phrase window are stored beside it, unweighted on their own.
     {"key": "score_slot", "label": "SLOT vacated slot", "kind": "slot"},
+    # The bed against the vocal's own original: blended at `original_weight`.
+    {"key": "score_original", "label": "ORIG original match", "kind": "original"},
+    {"key": "original_notes", "label": "original: chords and bass", "kind": "measured"},
+    {"key": "original_balance", "label": "original: tonal balance", "kind": "measured"},
+    {"key": "original_level", "label": "original: level shape", "kind": "measured"},
     {"key": "slot_occupancy", "label": "slot: bed's own vocal", "kind": "measured"},
     {"key": "slot_phrase_match", "label": "slot: phrase starts", "kind": "measured"},
     {"key": "slot_register", "label": "slot: register", "kind": "measured"},
@@ -55,8 +60,8 @@ TERMS: List[Dict] = [
 # Which terms a reason chip should move, if the term measures what it claims.
 # `low`: a pair tagged with the reason should score LOW on these.
 REASON_SUSPECTS: Dict[str, List[str]] = {
-    "key_clash": ["score_key"],
-    "harmony": ["score_key"],
+    "key_clash": ["score_key", "original_notes"],
+    "harmony": ["score_key", "original_notes"],
     "timing_off": ["score_phrase", "score_duration", "slot_phrase_match"],
     "groove": ["score_phrase", "score_rhythm"],
     "vocal_buried": ["score_room_section", "score_collision", "score_coverage"],
@@ -159,7 +164,8 @@ def judged_rows(feedback: Sequence[Dict], candidates: Sequence[Dict]) -> List[Tu
 def term_report(feedback: Sequence[Dict], candidates: Sequence[Dict],
                 section_weights: Optional[Dict] = None,
                 match_weights: Optional[Dict] = None,
-                slot_weight: Optional[float] = None) -> Dict:
+                slot_weight: Optional[float] = None,
+                original_weight: Optional[float] = None) -> Dict:
     """The evidence for and against each term, from the judged pairs."""
     rows = judged_rows(feedback, candidates)
     rated = [(f, c) for f, c in rows if _num(f.get("rating")) is not None]
@@ -183,6 +189,8 @@ def term_report(feedback: Sequence[Dict], candidates: Sequence[Dict],
             weight = 0.0
         elif t["kind"] == "slot":
             weight = slot_weight
+        elif t["kind"] == "original":
+            weight = original_weight
         a = auc(good, bad)
         enough = len(good) >= MIN_PER_CLASS and len(bad) >= MIN_PER_CLASS
         terms.append({

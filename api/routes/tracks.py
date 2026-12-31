@@ -933,7 +933,8 @@ def overlay_fingerprint(bed_id: int, vocal_id: int) -> tuple:
     settings = _json.dumps([current_scoring_settings(), current_section_weights(),
                             current_patterns(),
                             [current_float(k) for k in ("timing_tol_ms", "timing_weight",
-                                                        "slot_weight", "dropin_bonus")]],
+                                                        "slot_weight", "original_weight",
+                                                        "dropin_bonus")]],
                            sort_keys=True, default=str)
     return db_part + (settings,)
 

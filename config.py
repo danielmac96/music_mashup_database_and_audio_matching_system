@@ -547,6 +547,11 @@ SECTION_WEIGHT = 0.25
 # takes a typical slot (section_score.SLOT_TYPICAL): neither kind of bed is
 # preferred. 0 scores exactly as before the term existed.
 SLOT_WEIGHT = 0.20
+# How much of it is the original match (matcher/original.py): how like the
+# vocal's own instrumental the new bed is, bar for bar. A pairing that cannot be
+# compared takes a typical one (original.ORIGINAL_TYPICAL). 0 switches the
+# comparison off, its transpose and its choice of landing bar included.
+ORIGINAL_WEIGHT = 0.32
 # What a Drop-in pair is lifted by in the listing's order (never in the stored
 # total). Bounded, and small against the 0.05-0.10 a tier spans.
 DROPIN_BONUS = 0.02
@@ -678,6 +683,7 @@ _TUNABLE_FLOATS = {
     "timing_tol_ms":     ("MASHUP_TIMING_TOL_MS", "TIMING_TOL_MS", 5.0, 250.0),
     "timing_weight":     ("MASHUP_TIMING_WEIGHT", "TIMING_WEIGHT", 0.0, 1.0),
     "slot_weight":       ("MASHUP_SLOT_WEIGHT", "SLOT_WEIGHT", 0.0, 1.0),
+    "original_weight":   ("MASHUP_ORIGINAL_WEIGHT", "ORIGINAL_WEIGHT", 0.0, 1.0),
     "dropin_bonus":      ("MASHUP_DROPIN_BONUS", "DROPIN_BONUS", 0.0, 0.1),
     "phrase_gap_secs":   ("MASHUP_PHRASE_GAP_SECS", "PHRASE_GAP_SECS", 0.1, 4.0),
     "allin1_max_secs":   ("MASHUP_ALLIN1_MAX_SECS", "ALLIN1_MAX_SECS", 30.0, 7200.0),

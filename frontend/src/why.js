@@ -44,8 +44,8 @@ export function vocalPairsFirst(rows) {
 }
 
 // What drove a rank, for the "Why this pair" bar: the share of the rule's
-// total that came from the match terms, the section fit (slot included) and
-// the effort discount, plus the learned adjustment (score_total − score_rule).
+// total that came from the match terms, the section fit, the slot, the original
+// match and the effort discount, plus the learned adjustment (score_total − score_rule).
 export function whyTerms(row, base) {
   if (!base || row.score_total == null) return null;
   const mw = matchWeightsFor(base.match, row.combo_type);
@@ -57,7 +57,9 @@ export function whyTerms(row, base) {
   const effortPart = -(matchPart + sectionPart) * base.effort * (Number(row.score_effort) || 0);
   const slotPart = section == null || row.score_slot == null ? 0
     : base.section * base.slot * row.score_slot;
+  const originalPart = section == null || row.score_original == null ? 0
+    : base.section * (base.original || 0) * row.score_original;
   const learned = row.score_rule != null ? row.score_total - row.score_rule : 0;
-  return { match: matchPart, section: sectionPart - slotPart, slot: slotPart,
-           effort: effortPart, learned, total: row.score_total };
+  return { match: matchPart, section: sectionPart - slotPart - originalPart, slot: slotPart,
+           original: originalPart, effort: effortPart, learned, total: row.score_total };
 }

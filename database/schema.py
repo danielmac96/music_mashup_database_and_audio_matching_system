@@ -326,6 +326,34 @@ def _studio_ratings(conn: sqlite3.Connection) -> None:
                  "ON studio_ratings(vocal_song_id, inst_song_id)")
 
 
+_ORIGINAL_COLUMNS = (
+    ("score_original", "REAL"), ("original_notes", "REAL"),
+    ("original_balance", "REAL"), ("original_level", "REAL"),
+    ("original_shift", "INTEGER"), ("original_confidence", "REAL"),
+)
+
+
+def _original_match(conn: sqlite3.Connection) -> None:
+    """The original match (readme §5.7): each song's notes and level bar by
+    bar (`song_bars`, averaged from the frame sidecars and disposable) and what
+    the comparison said about each scored pairing. The candidate columns are
+    nullable: a row scored before this is unmeasured until the next Score
+    library. No user input is read or changed."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS song_bars (
+        song_id     INTEGER PRIMARY KEY,
+        version     INTEGER NOT NULL,   -- matcher/original.VERSION
+        grid_key    INTEGER NOT NULL,   -- the bar lines it was averaged on
+        frames_key  TEXT NOT NULL,      -- the sidecars it was averaged from
+        starts      BLOB NOT NULL,      -- float32, seconds, one per bar
+        notes       BLOB NOT NULL,      -- uint8, bars x 2 (chords, bass) x 12
+        level       BLOB NOT NULL       -- uint8, one per bar
+    )""")
+    have = {r[1] for r in conn.execute("PRAGMA table_info(mashup_candidates)")}
+    for name, kind in _ORIGINAL_COLUMNS:
+        if name not in have:
+            conn.execute(f"ALTER TABLE mashup_candidates ADD COLUMN {name} {kind}")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(7, "baseline", _baseline),
     Migration(8, "pair_events", _pair_events),
@@ -334,6 +362,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(11, "remove_sets", _remove_sets),
     Migration(12, "window_spans_and_downbeat", _window_spans),
     Migration(13, "studio_ratings", _studio_ratings),
+    Migration(14, "original_match", _original_match),
 )
 
 SCHEMA_VERSION = MIGRATIONS[-1].version
