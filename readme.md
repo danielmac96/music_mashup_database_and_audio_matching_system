@@ -677,6 +677,17 @@ with ffprobe and replaces a stale preview.
   Any failure falls back: separation to the torch run below, then the CPU;
   allin1 to its torch engine on the retry. `allin1_device = cpu` turns it off.
   allin1's stored `version` reads `mlx-…` for a track it cut.
+  Measured on GitHub's 3-core Apple M1 VM (macOS 15, 2026-12-31) on five real,
+  openly licensed songs of 61–215 s, engines already loaded: a separation took
+  6–19 s against 21–62 s for torch on the same GPU, and allin1 2–19 s against
+  11–42 s for torch on the CPU (one fold; the 8-fold ensemble 13–17 s against
+  206–277 s, two songs). The first song adds ~25 s to load. **Agreement**: on
+  the same stems, bar lines within 10 ms and every label the same, five songs
+  of five. End to end the stems differ, because Demucs shifts each song by a
+  random amount on every run, whichever engine runs it. Over four runs of each
+  engine per song, two runs of the torch engine named the same sections in 21
+  of 30 comparisons and the kept engine against torch in 54 of 80; bar lines
+  within 10 ms were 99.6 % either way. A few songs, none of the owner's yet.
 - **On Apple Silicon the separation runs on the Mac's GPU** (`mps`, §4). It
   goes through `stems/demucs_mps.py`, which takes `python -m demucs`'s
   arguments: torch 2.5.1 refuses a GPU convolution whose result is over 65,536
@@ -2389,6 +2400,7 @@ Score library after upgrading.
     budget — it only runs while the pipeline is idle (§5.8).
 
 Not worth doing: raising the `rhythm` or `structure` section weights (`rhythm`
-saturates on 4/4 dance music; `structure` reads section names, §7); persistent
-Demucs (the model load is 2–5 s of a 2–3 min separation); a measured BPM column
+saturates on 4/4 dance music; `structure` reads section names, §7); keeping
+the torch Demucs loaded (its load is 2–5 s of a run; on a Mac the kept engines
+do it, §5.3); a measured BPM column
 in Discover (nothing outside the library is analysed).
