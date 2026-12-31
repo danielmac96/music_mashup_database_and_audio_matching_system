@@ -111,6 +111,17 @@ export const api = {
   getPairFeedback: (verdict = "") =>
     jsonFetch(`/api/mashups/feedback${verdict ? `?verdict=${verdict}` : ""}`),
 
+  // How a pair was set up when you last starred it in Studio after changing
+  // it (key, bar, section), or as_rated: null — Studio then opens it as suggested.
+  getAsRated: (vocalSongId, instSongId, vocalSection = null, instSection = null) => {
+    const q = new URLSearchParams({ vocal_song_id: vocalSongId, inst_song_id: instSongId });
+    if (vocalSection != null && instSection != null) {
+      q.set("vocal_section", vocalSection);
+      q.set("inst_section", instSection);
+    }
+    return jsonFetch(`/api/mashups/as-rated?${q}`);
+  },
+
   // `rating` is the dock's 1-5 star; `verdict` is Discover's ✓/~/✗. Send
   // either — the server derives the other, so the learned scorer keeps seeing
   // the verdict it trains on whichever control the judgement came from.

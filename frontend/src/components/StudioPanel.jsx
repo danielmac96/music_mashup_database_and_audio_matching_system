@@ -227,7 +227,7 @@ function LaneCard({ lane, idx, sel, sug, nudge, roleLabel, projectBpm, tracks, s
 export function StudioPanel({
   lanes, tracks, selectedId, onSelect, stemOrder, stemLabel, roleOf, suggestFor, nudge,
   projectBpm, patchLane, setLaneStem, moveLane, removeLane, soloId, setSoloId,
-  referenceLane, matchKeyToReference, alignLaneToGrid, resetLane, resetAll, dirty,
+  referenceLane, matchKeyToReference, alignLaneToGrid, resetLane, resetAll, dirty, asRated = false,
   trimOf, syncRateFor, onExtend, onSection, onWhole, cross, setCross,
   buildRating, ratesWhat = null, onRateBuild, onSaveSnapshot, snapshots = [], onLoadSnapshot = () => {},
   onDeleteSnapshot = () => {}, onNextPair = null, onAppendNext = null,
@@ -242,7 +242,10 @@ export function StudioPanel({
         title="Drag to resize · double-click to fit" />
       <div className="sp-head">
         <b>Adjustments</b>
-        {dirty && <span className="knob-edited mono">edited</span>}
+        {asRated ? (
+          <span className="knob-edited mono"
+            title="Opened the way you last rated this pair — ↺ all to suggestion goes back to the app's">as you rated it</span>
+        ) : dirty && <span className="knob-edited mono">edited</span>}
         <span className="grow" />
         <button className="ui-btn" onClick={resetAll} disabled={!lanes.length}
           title="Every lane back to what the matcher suggested">↺ all to suggestion</button>

@@ -14,7 +14,7 @@ import { downbeatsOf, isDownbeat, phaseForDownbeatAt } from "../engine/grid";
 import { usePlan } from "../hooks/usePlan";
 import { BASS_CLASH_ADVICE, harmonyOf, nudgeText } from "./pairs/pairModel";
 import { startDownload } from "../download";
-import { handBuiltPair, heardOf, mixSettings, sectionHeard } from "../studioMix";
+import { asRatedPlacement, handBuiltPair, heardOf, mixSettings, ratedChanges, sectionHeard } from "../studioMix";
 import { notifyPairsInputChanged } from "../rescore";
 import { cssVar, fmtTime, keyRel, parseCamelot } from "../theme";
 import { toast } from "../toast";
@@ -690,6 +690,8 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
 
   const engineRef = useRef(null);
   const lanesRef = useRef(lanes); lanesRef.current = lanes;
+  // "Back to the suggestion" on a toast outlives the render that showed it.
+  const resetAllRef = useRef(null);
   const viewRef = useRef(null);
   const laneCanvasRefs = useRef(new Map());
   const rulerRef = useRef(null);
@@ -1413,6 +1415,40 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
                              hpHz: seed.recipe?.bed_highpass_hz ?? 0,
                              synced: Boolean(bpm && bBpm), colorIdx: 1 });
     setRestored(true);
+    // A pair you changed and then rated opens the way you rated it: your key,
+    // bar and section (readme §5.14), with the suggestion one click away. Only
+    // over a placed suggestion (that is what "back" returns to), and not when
+    // the overlay hands over a landing you just chose there.
+    if (seeded && !seed.landingMoved) {
+      api.getAsRated(vTrack.id, bTrack.id, seeded.vocal_section_idx, seeded.inst_section_idx)
+        .then((d) => {
+          const rated = d?.as_rated;
+          if (!rated || seededFor.current !== token) return;
+          const ls = lanesRef.current;
+          const v = ls.find((l) => l.songId === vTrack.id && l.stem === vStem);
+          const b = ls.find((l) => l.songId === bTrack.id && l.stem === bStem);
+          // Moved already: what you are doing now wins.
+          if (!v || !b || Math.abs(b.offsetSec - place.bed.offsetSec) > 1e-6
+              || Math.abs(v.offsetSec - place.vocal.offsetSec) > 1e-6) return;
+          const at = asRatedPlacement(rated, v, b, place.loop, vTrack.duration_secs);
+          if (!at) return;
+          markOpened.current = true;
+          setLanes((cur) => cur.map((l) => (l.id === v.id ? { ...l, ...at.vocal }
+            : l.id === b.id ? { ...l, ...at.bed } : l)));
+          if (at.loop) {
+            setLoop(at.loop);
+            setPosition(at.loop.start);
+            engineRef.current?.seek(at.loop.start);
+            setViewStart(Math.max(0, at.loop.start - 2));
+          }
+          setPairCtx((c) => (c && c.vocalSongId === vTrack.id && c.instSongId === bTrack.id
+            ? { ...c, asRated: rated } : c));
+          const what = ratedChanges(rated.changed);
+          toast(`Opened as you last rated it (${rated.rating}★)${what ? `: your ${what}` : ""}`,
+            { label: "Back to the suggestion", onClick: () => resetAllRef.current?.() });
+        })
+        .catch(() => { /* the suggestion stands */ });
+    }
     // Hand the seed back: leaving it live would re-seed — and throw away the
     // user's edits — every time they leave Studio and come back.
     onSeedConsumed?.();
@@ -2093,6 +2129,10 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
     }
     toast("Every lane back to the suggestion");
   };
+  resetAllRef.current = resetAll;
+  // Opened the way you last rated it, and not changed since (asRatedPlacement).
+  const asRatedNow = Boolean(pairCtx?.asRated && pairCtx.opened
+    && arrangementSig({ projectBpm, loop, lanes }) === pairCtx.opened);
 
   // ◂ +1 bar / +1 bar ▸: reach a bar further into the song. The audio stays
   // anchored — raw 0 does not move — so the clip grows outwards.
@@ -2543,7 +2583,7 @@ export function MixStudio({ onStatus, seed, onSeedConsumed, onNextPair = null,
         projectBpm={projectBpm} patchLane={patchLane} setLaneStem={setLaneStem}
         moveLane={moveLane} removeLane={removeLane} soloId={soloId} setSoloId={setSoloId}
         referenceLane={referenceLane} matchKeyToReference={matchKeyToReference}
-        alignLaneToGrid={alignLaneToGrid} resetLane={resetLaneTo} resetAll={resetAll} dirty={dirty}
+        alignLaneToGrid={alignLaneToGrid} resetLane={resetLaneTo} resetAll={resetAll} dirty={dirty} asRated={asRatedNow}
         trimOf={(l) => ({ ...clipRangeOf(l), part: partOf(l, loop) })} syncRateFor={syncRateFor} onExtend={extendLane} onSection={useSection} onWhole={wholeLane}
         cross={cross} setCross={setCross}
         buildRating={rateTarget ? optionRatings[rateTarget.key] ?? null : null}

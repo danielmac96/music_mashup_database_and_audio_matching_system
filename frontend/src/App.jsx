@@ -265,6 +265,9 @@ export default function App() {
     // Studio's header: the pair's tier and percentile as the dock printed them.
     confidenceTier: c.confidence_tier ?? null,
     percentile: c.score_percentile ?? null,
+    // A landing you just moved to in the overlay is opened there, not the
+    // way you last rated the pair (readme §5.14).
+    landingMoved: Boolean(c.landing_moved),
   });
 
   // Switching the Library's mode drops a part selected in the other one.

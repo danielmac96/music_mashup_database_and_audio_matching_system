@@ -98,3 +98,41 @@ export function mixSettings({ lanes, vocal, bed, trimOf, range, place = null, su
       suggested: suggestedOf(l), final: finalOf(l, trimOf(l), range) })),
   };
 }
+
+/** A pair you changed and then rated opens the way you rated it (readme
+ *  §5.14). `rated` is GET /api/mashups/as-rated's answer; `vocal` and `bed`
+ *  are the two lanes as the suggestion laid them ({ offsetSec, rate }), `loop`
+ *  the suggestion's highlight and `dur` the vocal song's length. The vocal
+ *  stays where it was laid; the bed moves so the bed second you heard under a
+ *  vocal second meets it again, both take the keys you rated them in, and the
+ *  highlight goes back over the vocal you heard (unless that was the whole
+ *  song: nothing was looped). Null when there is nothing to move. */
+export function asRatedPlacement(rated, vocal, bed, loop = null, dur = null) {
+  if (!rated || !vocal || !bed) return null;
+  const vr = vocal.rate || 1, br = bed.rate || 1;
+  const vOff = vocal.offsetSec;
+  let bOff = bed.offsetSec;
+  if (rated.vocal_sec != null && rated.bed_sec != null) {
+    bOff = vOff + rated.vocal_sec / vr - rated.bed_sec / br;
+  }
+  const s = rated.vocal_start_sec, e = rated.vocal_end_sec;
+  let at = loop;
+  if (s != null && e != null && e - s >= 1 && !(dur && e - s >= dur - 1)) {
+    at = { start: vOff + s / vr, end: vOff + e / vr };
+  }
+  // Neither lane may hang off the front of the timeline (placementFor).
+  const lead = Math.max(0, -Math.min(vOff, bOff));
+  const keyOf = (v) => (v == null ? {} : { semitones: Math.round(v) });
+  return {
+    vocal: { offsetSec: vOff + lead, ...keyOf(rated.vocal_semitones) },
+    bed: { offsetSec: bOff + lead, ...keyOf(rated.bed_semitones) },
+    loop: at ? { start: at.start + lead, end: at.end + lead } : null,
+  };
+}
+
+/** What you had changed, in words: "key", "key and bar", "key, bar and section". */
+export function ratedChanges(changed) {
+  const words = (changed || []).filter((c) => ["key", "bar", "section"].includes(c));
+  if (words.length < 2) return words.join("");
+  return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
