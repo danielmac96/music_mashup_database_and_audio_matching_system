@@ -91,8 +91,13 @@ def _ask(request: dict) -> dict:
             _IDLE.cancel()
         if _PROC is None or _PROC.poll() is not None:
             _stop()
-            _PROC = subprocess.Popen(_command(), stdin=subprocess.PIPE,
-                                     stdout=subprocess.PIPE, encoding="utf-8")
+            try:
+                _PROC = subprocess.Popen(_command(), stdin=subprocess.PIPE,
+                                         stdout=subprocess.PIPE, encoding="utf-8")
+            except OSError as exc:
+                # Not startable (not executable, a broken environment): the
+                # callers fall back on RuntimeError alone, so it must be one.
+                raise RuntimeError(f"the Mac GPU engine did not start ({exc})") from exc
         proc = _PROC
         watchdog = threading.Timer(TIMEOUT_SECS, proc.kill)
         watchdog.daemon = True
