@@ -56,7 +56,7 @@ export function whyTerms(row, base) {
   const sectionPart = section == null ? 0 : base.section * section;
   const effortPart = -(matchPart + sectionPart) * base.effort * (Number(row.score_effort) || 0);
   const slotPart = section == null || row.score_slot == null ? 0
-    : base.section * base.slot * row.score_slot;
+    : base.section * (1 - (base.original || 0)) * base.slot * row.score_slot;
   const originalPart = section == null || row.score_original == null ? 0
     : base.section * (base.original || 0) * row.score_original;
   const learned = row.score_rule != null ? row.score_total - row.score_rule : 0;

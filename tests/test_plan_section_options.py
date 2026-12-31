@@ -103,8 +103,9 @@ def test_an_option_is_exactly_a_pair_row(models):
     # names) and the shift it plays — so a pill transposes like the card says —
     # plus the phrase placement and timing terms the allin1 section search adds.
     # ...and the vacated slot and phrase window a placed pairing carries.
-    from database.models import SLOT_COLUMNS, TIMING_COLUMNS
-    placed = set(TIMING_COLUMNS) | set(SLOT_COLUMNS)
+    # ...and how the bed compares with the vocal's own original there.
+    from database.models import ORIGINAL_COLUMNS, SLOT_COLUMNS, TIMING_COLUMNS
+    placed = set(TIMING_COLUMNS) | set(SLOT_COLUMNS) | set(ORIGINAL_COLUMNS)
     for opt in plan["section_options"]:
         assert set(opt) - set(OPTION_HARMONY_KEYS) - placed == set(reference) - placed
         assert {"harmonic_shift", "semitone_shift"} <= set(opt)

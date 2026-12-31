@@ -285,8 +285,13 @@ def test_the_sql_filter_and_the_card_are_one_rule(scored):
 
 def test_a_bed_nobody_sang_over_reaches_the_top(scored):
     """Drops, builds and breakdowns were nearly absent from the top of the
-    list while the slot rewarded a bed for having been sung over."""
+    list while the slot rewarded a bed for having been sung over. Scored as an
+    analysed library is, with every song's bars to compare (readme §5.7)."""
+    from test_original_match import _put_bars
     m, _mashups, _manifest = scored
+    _put_bars(m)
+    import matcher.match as match
+    match.score_all_pairs(db_path=m.DB_PATH)
     conn = m.get_conn()
     try:
         share = conn.execute(
@@ -295,7 +300,7 @@ def test_a_bed_nobody_sang_over_reaches_the_top(scored):
             "AND slot_occupancy IS NOT NULL ORDER BY score_total DESC LIMIT 200)").fetchone()[0]
     finally:
         conn.close()
-    assert share > 0.1
+    assert share > 0.2
 
 
 def test_the_floor_is_the_librarys_not_the_tables(scored):
@@ -406,6 +411,7 @@ def test_the_slot_moves_the_fit_only_through_its_weight(library, tmp_path, monke
         monkeypatch.setenv("MASHUP_AUDIO_ROOT", str(tmp_path / "audio"))
         monkeypatch.setenv("MASHUP_SETTINGS_DIR", str(tmp_path / "settings"))
         monkeypatch.setenv("MASHUP_SLOT_WEIGHT", weight)
+        monkeypatch.setenv("MASHUP_ORIGINAL_WEIGHT", "0")       # the slot alone
         import config
         importlib.reload(config)
         import database.models as m
