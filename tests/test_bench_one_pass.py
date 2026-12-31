@@ -426,3 +426,71 @@ def test_main_echoes_the_report_through_say(bench, db, tmp_path, monkeypatch):
     bench.main([str(_folder(tmp_path))], db_path=db, data_dir=tmp_path / "data")
 
     assert any("## Per stage" in t for t in said)
+
+
+# ── --sample: five of your own songs, without touching the library ────────────
+
+def test_sample_is_spread_over_the_folder_and_repeatable(bench, tmp_path):
+    for i in range(10):
+        (tmp_path / f"{i:02d}.mp3").write_bytes(b"x")
+    (tmp_path / "notes.txt").write_text("no", encoding="utf-8")
+    got = [p.name for p in bench.pick_sample(tmp_path, 3)]
+    assert got == ["00.mp3", "03.mp3", "06.mp3"]
+    assert len(bench.pick_sample(tmp_path, 99)) == 10
+    assert bench.pick_sample(tmp_path / "absent", 3) == []
+
+
+def test_sample_runs_on_a_scratch_library_and_cleans_up(bench, tmp_path, monkeypatch):
+    import subprocess
+    import config
+    songs = tmp_path / "songs"
+    songs.mkdir()
+    for n in ("a", "b", "c"):
+        (songs / f"{n}.mp3").write_bytes(n.encode())
+    seen = {}
+
+    def fake_run(cmd, env=None, **kw):
+        incoming = Path(cmd[-1])
+        seen["files"] = sorted(p.name for p in incoming.iterdir())
+        seen["env"] = env
+        seen["scratch"] = incoming.parent
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(bench.subprocess, "run", fake_run)
+    assert bench.main([str(songs), "--sample", "2"]) == 0
+    assert seen["files"] == ["a.mp3", "b.mp3"]
+    for key, live in (("MASHUP_DB_PATH", config.DB_PATH),
+                      ("MASHUP_AUDIO_ROOT", config.AUDIO_DIR),
+                      ("MASHUP_DATA_DIR", config.DATA_DIR)):
+        assert Path(seen["env"][key]).is_relative_to(seen["scratch"])
+        assert Path(seen["env"][key]) != Path(live)
+    assert not seen["scratch"].exists()
+    # The scratch folder held links: deleting it left the songs alone.
+    assert sorted(p.read_bytes() for p in songs.iterdir()) == [b"a", b"b", b"c"]
+
+
+def test_sample_says_so_when_there_is_no_audio(bench, tmp_path, capsys):
+    assert bench.main([str(tmp_path), "--sample", "5"]) == 1
+    assert "No audio files" in capsys.readouterr().out
+
+
+def test_the_analyser_installs_on_apple_silicon():
+    """The marker once named Linux only, so on a Mac pip skipped the analyser
+    without a word and every analysis failed."""
+    from packaging.requirements import Requirement
+    text = (ROOT / "requirements-essentia.txt").read_text(encoding="utf-8")
+    req = Requirement([ln for ln in text.splitlines()
+                       if ln.strip() and not ln.startswith("#")][0])
+    wants = {("linux", "x86_64"): True, ("darwin", "arm64"): True,
+             ("darwin", "x86_64"): False, ("linux", "aarch64"): False,
+             ("win32", "AMD64"): False}
+    for (system, machine), expected in wants.items():
+        assert req.marker.evaluate({"sys_platform": system,
+                                    "platform_machine": machine}) is expected
+
+
+def test_the_blocked_message_keeps_a_readable_width():
+    """``flex: 3`` alone has a zero basis: in Settings the message shrank to one
+    word a line and ran off the edge."""
+    jsx = (ROOT / "frontend/src/components/AnalysisPanels.jsx").read_text(encoding="utf-8")
+    assert 'an-warn" style={{ flex: "3 1 280px" }}' in jsx
