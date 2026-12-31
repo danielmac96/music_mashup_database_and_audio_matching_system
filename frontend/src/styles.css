@@ -2667,15 +2667,6 @@ input, select { font-family: inherit; }
 .verdict-chip.love { color: var(--ok); }
 .verdict-chip.ok { color: var(--warn-soft); }
 .verdict-chip.no { color: var(--fail); }
-.timing-verdicts { display: flex; gap: 4px; }
-.verdict-btn {
-  height: 24px; padding: 0 9px; border: 1px solid var(--line-2); border-radius: var(--r-ctl);
-  background: var(--panel); color: var(--muted); font: 400 11px var(--font-ui); cursor: pointer;
-}
-.verdict-btn:disabled { opacity: 0.4; cursor: default; }
-.verdict-btn.love.on { border-color: var(--ok); color: var(--ok); }
-.verdict-btn.ok.on { border-color: var(--warn); color: var(--warn-soft); }
-.verdict-btn.no.on { border-color: var(--fail); color: var(--fail); }
 .timing-hint { white-space: nowrap; }
 
 /* ── the timeline over the adjustments panel ─────────────────────────────── */
@@ -2818,6 +2809,7 @@ input, select { font-family: inherit; }
   padding: 10px 16px; border-left: 1px solid var(--line-soft); overflow: auto;
 }
 .sp-rate { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sp-rates { overflow-wrap: anywhere; }
 .sp-next { width: 100%; }
 
 .knob { display: flex; flex-direction: column; gap: 5px; min-width: 0; }

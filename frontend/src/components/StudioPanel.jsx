@@ -229,7 +229,7 @@ export function StudioPanel({
   projectBpm, patchLane, setLaneStem, moveLane, removeLane, soloId, setSoloId,
   referenceLane, matchKeyToReference, alignLaneToGrid, resetLane, resetAll, dirty,
   trimOf, syncRateFor, onExtend, onSection, onWhole, cross, setCross,
-  buildRating, onRateBuild, onSaveSnapshot, snapshots = [], onLoadSnapshot = () => {},
+  buildRating, ratesWhat = null, onRateBuild, onSaveSnapshot, snapshots = [], onLoadSnapshot = () => {},
   onDeleteSnapshot = () => {}, onNextPair = null, onAppendNext = null,
   nextFrom = "the pair list",
   pairNote = null, height, onResizeStart, onFit,
@@ -285,11 +285,15 @@ export function StudioPanel({
               title="Saved on the pair at the armed timing; shows on its dock card. Never training data." />
           )}
           <div className="sp-rate">
-            <span className="muted small">Rate this build</span>
+            <span className="muted small">Rate this mashup</span>
             <StarRating value={buildRating} onRate={onRateBuild} size={16}
-              title={onRateBuild ? "Rates the overlay currently armed — the same rating as the dock's"
-                : "Arm a timing option to rate it"} />
+              title={onRateBuild ? "The same rating as the pair list's, saved with every lane's settings. Change the mix and rate it again to save it as it is now"
+                : "Loop one song's vocal over another's bed to rate it"} />
           </div>
+          <span className="muted small sp-rates">
+            {ratesWhat ? `${ratesWhat}, saved with your tempo, pitch, timing, volume and EQ`
+              : "Loop one song's vocal over another's bed to rate it"}
+          </span>
           <div className="sp-row">
             <button className="ui-btn" onClick={onSaveSnapshot}
               title="Keep this arrangement so you can come back to it">Save snapshot</button>

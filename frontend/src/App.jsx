@@ -624,6 +624,7 @@ export default function App() {
             onAppendNext={fromMatch || dock.rows.length > 1 ? () => nextPair(true) : null}
             nextFrom={fromMatch ? "Find a match" : "the pair list"}
             notes={notes}
+            onRated={ratings.refresh}
           />
         )}
 
