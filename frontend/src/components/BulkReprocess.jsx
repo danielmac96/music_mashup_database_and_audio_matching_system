@@ -97,9 +97,7 @@ export function BulkReprocess({ onQueued }) {
       <div className="drawer-section">
         <h3>Re-process the library</h3>
         <span className="hint">
-          Bulk re-analysis and stem separation. It belongs here rather
-          than on the Library screen because it acts on everything at
-          once — the per-track stages are on each row's pipeline dots.
+          Only the tracks that need it. To redo one track, use its ⋯ menu in the Library.
         </span>
       </div>
       <div className="drawer-body">

@@ -1,12 +1,13 @@
+import { EXPORTS_ON } from "../features";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PairCard } from "./PairCard";
 import { JobBadge } from "./JobBadge";
 import {
-  DOCK_FILTERS, ORDERS, activeFilterCount, loadedFilterCount, pairQuery, sideCount,
+  DOCK_FILTERS, ORDERS, activeFilterCount, pairQuery,
 } from "../hooks/usePairDock";
 import { keyOf, pairKey } from "./pairs/pairModel";
 import { searchText } from "../hooks/useLibraryFilters";
-import { TIERS, camelotColor } from "../theme";
+import { TIERS } from "../theme";
 import { api } from "../api";
 import { trackEach } from "../events";
 import { toast } from "../toast";
@@ -16,74 +17,48 @@ import { toast } from "../toast";
 // are the same job.
 //
 // From the top: the scope (best in library, or "for {track}" with an As vocal /
-// As bed switch), tier chips, the per-side pills; the library-wide row (search,
-// ★ Keepers, Sort, Export); the stale-pairs strip; then the cards, grouped
-// under tier headers. Filters opens an overlay with two halves: LOADED PAIRS
-// (never a request) and LIBRARY-WIDE (sent to the server).
+// As bed switch), tier chips; the search, ★ Keepers, ⤓ Drop-ins, Sort and
+// Export; the active filters as pills; the stale-pairs strip; then the cards,
+// grouped under tier headers. Filters opens an overlay of six, every one sent
+// to the server, so it narrows the library rather than the page.
 
 const DOCK_W_KEY = "mashup.dockw.v1";
 const DOCK_MIN = 320;
 const DOCK_MAX = 640;
 const DOCK_DEFAULT = 400;
 
-const KEYS = "↑↓ move · ←→ pairing · space loop · 1–5 rate · q–u why · ⏎ expand · V/B solo · h hide";
+const KEYS = "↑↓ move · ←→ pairing · space loop · 1–5 rate · q–u why · ⏎ expand · O Studio · V/B solo · h hide";
 
 // Values offered by the library-wide menus. Bands, not free ranges, because
 // they are what the server accepts (database/models.py ERA_BANDS etc.).
-const MIN_MATCH = [[0, "Any"], [0.5, "top 50%"], [0.75, "top 25%"], [0.9, "top 10%"]];
 const EFFORT = [[null, "Any"], [0.25, "Free builds only"], [0.5, "Free or light"]];
 const EXPORT_N = [5, 10, 16];
 const RATED = [["", "Any"], ["rated", "Rated by you"], ["loved", "Loved (4–5★)"],
                ["unrated", "Not rated yet"]];
 const CAMELOT = Array.from({ length: 12 }, (_, i) => [`${i + 1}A`, `${i + 1}B`]).flat();
-const DELTAS = [[2, "≤2%"], [4, "≤4%"], [6, "≤6%"], [null, "Any"]];
-const SIDE_BPM = [["Any", null], ["85–100", [85, 100]], ["120–126", [120, 126]],
-  ["124–130", [124, 130]], ["128–136", [128, 136]], ["170–176", [170, 176]]];
-const SIDES = { v: { name: "Vocal", short: "VOX", cls: "vox" }, b: { name: "Bed", short: "BED", cls: "bed" } };
-
 // The pair search's "A + B" form (database/models._two_track_query).
 const TWO_TRACK = /\w.*(\s*\+\s*|\s+w\/\s+).*\w/i;
 
 const EFFORT_PILL = { 0.25: "free builds", 0.5: "free or light" };
 const RATED_PILL = { rated: "rated by you", loved: "loved 4–5★", unrated: "not rated yet" };
 
-// The active library-wide filters as removable pills, so a narrowed list says
+// The active filters as removable pills, so a narrowed list says
 // why it is narrow without opening the panel.
-function filterPills(f, setFilters) {
+function filterPills(f, setFilters, vocalBpm, setVocalBpm) {
   const out = [];
   const add = (key, text, patch = { [key]: DOCK_FILTERS[key] }) =>
     out.push({ key, text, clear: () => setFilters(patch) });
-  if (f.minScore) add("minScore", `top ${Math.round((1 - f.minScore) * 100)}%`);
   if (f.maxEffort != null) add("maxEffort", EFFORT_PILL[f.maxEffort] || "effort");
   if (f.genre) add("genre", `genre ${f.genre}`);
-  if (f.era) add("era", f.era);
   if (f.bpmBand) add("bpmBand", `${f.bpmBand} BPM`);
   if (f.energy) add("energy", `energy ${f.energy}`);
   if (f.rated) add("rated", RATED_PILL[f.rated] || f.rated);
   if (f.key) add("key", `lands in ${f.key}${f.keyTol ? ` ±${f.keyTol}` : ""}`,
     { key: "", keyTol: DOCK_FILTERS.keyTol });
-  if (f.vocalLabel) add("vocalLabel", `vocal: ${f.vocalLabel}`);
-  if (f.instLabel) add("instLabel", `bed: ${f.instLabel}`);
-  if (f.vocalForward) add("vocalForward", "vocal-forward");
   if (f.dropin) add("dropin", "Drop-ins only");
-  if (f.perVocal) add("perVocal", "best bed per vocal");
-  if (f.adventure) add("adventure", `adventure ${Math.round(f.adventure * 100)}%`);
-  return out;
-}
-
-// The per-side loaded filters as VOX / BED pills under the tier chips.
-function sidePills(df, setSide) {
-  const out = [];
-  for (const k of ["v", "b"]) {
-    const s = df[k];
-    const S = SIDES[k];
-    if (s.genres.length) out.push({ k, label: s.genres.join(", "), clear: () => setSide(k, { genres: [] }) });
-    if (s.bpm) out.push({ k, label: `${s.bpm[0]}–${s.bpm[1]} BPM`, clear: () => setSide(k, { bpm: null }) });
-    if (s.keys.length) {
-      out.push({ k, label: `Key ${s.keys.slice(0, 4).join(", ")}${s.keys.length > 4 ? "…" : ""}`,
-        clear: () => setSide(k, { keys: [] }) });
-    }
-    out.forEach((p) => { if (p.k === k) p.side = S; });
+  if (vocalBpm) {
+    out.push({ key: "vocalBpm", text: `vocal ${vocalBpm[0]}–${vocalBpm[1]} BPM`,
+      clear: () => setVocalBpm(null) });
   }
   return out;
 }
@@ -121,13 +96,12 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
                           notes = null,
                           durationOf = () => null, tracks = null }) {
   const { order, setOrder, rows, loading, error, cursor, setCursor, armedKey,
-          play, openStudio, hide, unhide, audio, filters, setFilters, resetFilters,
-          perVocal, hasMore, loadMore, loadingMore, exportBatch, expanded, toggleExpand,
-          df, setDf, setSide, resetLoaded, tierOn, toggleTier, tierCounts, grouped } = dock;
+          play, openStudio, hide, audio, filters, setFilters, resetFilters,
+          hasMore, loadMore, loadingMore, exportBatch, expanded, toggleExpand,
+          vocalBpm, setVocalBpm, resetLoaded, tierOn, toggleTier, tierCounts, grouped } = dock;
   const listRef = useRef(null);
   const { width, onResize } = useDockWidth();
   const [open, setOpen] = useState(false);
-  const [side, setSideTab] = useState("v");
   const [search, setSearch] = useState(filters.search);
   const [options, setOptions] = useState(null);
   const [exportN, setExportN] = useState(10);
@@ -135,10 +109,7 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
   const [exportJob, setExportJob] = useState(null);
   const [archive, setArchive] = useState(null);
   const nServer = activeFilterCount(filters);
-  const nLoaded = loadedFilterCount(df);
-  const pills = filterPills(filters, setFilters);
-  const sPills = sidePills(df, setSide);
-  const scopeTitle = scopeTrack?.title || null;
+  const pills = filterPills(filters, setFilters, vocalBpm, setVocalBpm);
 
   // Debounced into the filter set: a request per keystroke would race itself.
   // Pair words in it are previewed, and pinned on ⏎; only the rest searches.
@@ -155,16 +126,16 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
     if (!q.read.length) return;
     setFilters({ ...q.patch, search: searchText(q.rest) });
     q.tiers.forEach((t) => { if (!tierOn.includes(t)) toggleTier(t); });
-    if (q.bpm) setSide("v", { bpm: q.bpm });
+    if (q.bpm) setVocalBpm(q.bpm);
     setSearch(q.rest);
   };
 
-  // Which genres / eras / labels the scored pairs contain — fetched when the
+  // Which genres, tempo and energy bands the scored pairs contain — fetched when the
   // panel first opens, so a menu never offers a value that matches nothing.
   useEffect(() => {
     if (!open || options) return;
     api.getMashupFilters().then(setOptions)
-      .catch(() => setOptions({ genres: [], eras: [], bpm_bands: [], energy_bands: [] }));
+      .catch(() => setOptions({ genres: [], bpm_bands: [], energy_bands: [] }));
   }, [open, options]);
 
   const startExport = async () => {
@@ -200,11 +171,6 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
 
   const scopeText = scopeTrack ? `for ${scopeTrack.title}${scopeTrack.artist ? ` · ${scopeTrack.artist}` : ""}`
       : "Best in library";
-  const term = ORDERS.find(([id, , , color]) => color && id === order);
-  const sideCfg = df[side];
-  const sideGenres = [...new Set(rows.flatMap((c) => [
-    c.compat?.genre?.vocal ?? c.vocal_genre, c.compat?.genre?.bed ?? c.inst_genre,
-  ]).filter(Boolean))].sort();
   const empty = !error && !loading && rows.length === 0;
   // "A + B" with nothing scored: the two library tracks the terms name (title,
   // or artist and title), for "Score this pair anyway".
@@ -236,7 +202,7 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
   const keepersOnly = filters.rated === "loved" && nServer === 1 && !filters.search
     && !Object.values(ratings.byPair || {}).some((n) => n >= 4);
 
-  // The card list, with a header before each tier (Score order only).
+  // The card list, with a header before each tier (Easy first only).
   const items = [];
   let lastTier;
   rows.forEach((c, i) => {
@@ -269,14 +235,13 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
         focused={i === cursor}
         expanded={expanded === pairKey(c)}
         playing={armedKey === k && audio.playing}
-        hidden={dock.isHidden(c)}
         onSelect={() => setCursor(i)}
         onToggle={() => { setCursor(i); toggleExpand(c); }}
         onPlay={() => { setCursor(i); play(c); }}
         onStudio={() => { setCursor(i); openStudio(c); }}
         note={notes ? notes.noteOf(c) : ""}
         onNote={notes ? (n) => notes.save(c, n) : null}
-        onHide={() => (dock.isHidden(c) ? unhide(c) : hide(c))}
+        onHide={() => hide(c)}
         durationOf={durationOf} tuneBase={dock.tuneBase} />,
     );
   });
@@ -294,10 +259,10 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
               title="Back to the best pairs in the library (esc on Library)"
               aria-label="Clear the selected track">✕</button>
           ) : null}
-          <button className={`pd-filterbtn${open ? " on" : ""}${nServer + nLoaded ? " active" : ""}`}
+          <button className={`pd-filterbtn${open ? " on" : ""}${nServer ? " active" : ""}`}
             aria-expanded={open} onClick={() => setOpen((v) => !v)}
-            title="Pair filters — loaded pairs (never refetch) and library-wide">
-            Filters{nServer + nLoaded ? ` · ${nServer + nLoaded}` : ""}
+            title="Narrow the list to your tempo, genre, energy, key, effort or ratings — across the whole library">
+            Filters{nServer ? ` · ${nServer}` : ""}
           </button>
         </div>
 
@@ -336,18 +301,6 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
           })}
         </div>
 
-        {sPills.length > 0 && (
-          <div className="pd-sidepills">
-            {sPills.map((p, i) => (
-              <span key={i} className={`pd-sidepill ${p.side.cls}`}>
-                <b className="mono">{p.side.short}</b>{p.label}
-                <button aria-label={`Remove ${p.side.short} ${p.label}`} title="Remove filter"
-                  onClick={p.clear}>✕</button>
-              </span>
-            ))}
-          </div>
-        )}
-
         <div className="pd-filterbar">
           <input className="pd-search" value={search} placeholder="Song, A + B, or dropin 8A~ strong free"
             onChange={(e) => setSearch(e.target.value)}
@@ -368,18 +321,19 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
             ⤓ Drop-ins
           </button>
           <select className={`pd-sort${order !== "score" ? " on" : ""}`} value={order}
-            title="Rank by — every order but Effort is the server's, so it ranks the library"
-            style={term ? { borderColor: term[3], color: term[3] } : undefined}
+            aria-label="Sort pairs" title="Which pairs come first, across the whole library"
             onChange={(e) => setOrder(e.target.value)}>
             {ORDERS.map(([id, label, why]) => (
-              <option key={id} value={id} title={why}>{id === "score" ? "Sort: Easy first" : label}</option>
+              <option key={id} value={id} title={why}>Sort: {label}</option>
             ))}
           </select>
+          {EXPORTS_ON && (
           <button className={`pd-exportbtn${exportOpen ? " on" : ""}`}
             onClick={() => setExportOpen((o) => !o)}
-            title="Export the top pairs under these filters: CSV or FL session folders">
+            title="Export the top pairs in this list: CSV or FL session folders">
             Export ▾
           </button>
+          )}
         </div>
 
         {parsedSearch.read.length > 0 && (
@@ -389,19 +343,19 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
           </div>
         )}
 
-        {exportOpen && (
+        {EXPORTS_ON && exportOpen && (
           <div className="pd-exportmenu">
             <div className="pd-exportrow">
               <span className="muted">Export the top</span>
               <select value={exportN} onChange={(e) => setExportN(Number(e.target.value))}
-                title="How many of the top pairs, under the current filters">
+                title="How many of the top pairs on screen">
                 {EXPORT_N.map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
-              <span className="muted">pairs{perVocal ? " (untick Best bed per vocal first)" : ""}</span>
+              <span className="muted">pairs</span>
             </div>
             <div className="pd-exportrow">
               <span className="muted">as a file</span>
-              <button className="ui-btn" disabled={!rows.length || perVocal}
+              <button className="ui-btn" disabled={!rows.length}
                 title="One row per pair: both sides, sections, landing key and tempo, bed transpose, harmony, note"
                 onClick={() => { trackEach("export", rows.slice(0, exportN), "dock");
                   api.exportPairs(rows.slice(0, exportN))
@@ -411,9 +365,8 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
             </div>
             <div className="pd-exportrow">
               <span className="muted">for FL Studio</span>
-              <button className="ui-btn" onClick={startExport} disabled={exportJob != null || perVocal}
-                title={perVocal ? "Export works on the ranked list — untick Best bed per vocal"
-                  : "Render the top pairs under these filters as FL session folders (conformed stems, click, recipe), zipped"}>
+              <button className="ui-btn" onClick={startExport} disabled={exportJob != null || !rows.length}
+                title="Render the top pairs in this list as FL session folders (conformed stems, click, recipe), zipped">
                 ⤓ FL sessions
               </button>
               {exportJob && (
@@ -468,96 +421,8 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
         {open && (
           <div className="pd-filters">
             <div className="pd-fhead"><b>Pair filters</b>
-              <span className="muted">{dock.filteredCount} of {dock.loaded} loaded</span></div>
-
-            <span className="caps">Loaded pairs — never refetch</span>
-            <div className="pd-frow">
-              <span className="muted">Max BPM stretch</span>
-              <div className="pd-seg">
-                {DELTAS.map(([v, label]) => (
-                  <button key={label} className={`mono${df.maxDelta === v ? " on" : ""}`}
-                    aria-pressed={df.maxDelta === v} onClick={() => setDf({ maxDelta: v })}>{label}</button>
-                ))}
-              </div>
-            </div>
-            {[["allowShift", "Allow transposed beds"], ["sameGenre", "Same genre only"],
-              ["showHidden", `Show hidden pairs (${dock.hiddenCount})`]].map(([k, label]) => (
-              <button key={k} className="check-row" onClick={() => setDf({ [k]: !df[k] })}>
-                <span className={`cbox${df[k] ? " on" : ""}`}>{df[k] ? "✓" : ""}</span>{label}
-              </button>
-            ))}
-
-            <div className="pd-fside">
-              <div className="pd-frow">
-                <span className="muted grow">Track attributes, per side</span>
-                <div className="pd-seg" role="group" aria-label="Which side to filter">
-                  {["v", "b"].map((k) => (
-                    <button key={k} className={`${SIDES[k].cls}${side === k ? " on" : ""}`}
-                      aria-pressed={side === k} onClick={() => setSideTab(k)}>
-                      <span className="sw" />{SIDES[k].name}
-                      {sideCount(df[k]) ? <span className="mono n">{sideCount(df[k])}</span> : null}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <span className="muted">{SIDES[side].name} genre</span>
-              <div className="pd-chips">
-                {sideGenres.map((g) => {
-                  const on = sideCfg.genres.includes(g);
-                  return (
-                    <button key={g} className={`pd-chip ${SIDES[side].cls}${on ? " on" : ""}`}
-                      aria-pressed={on}
-                      onClick={() => setSide(side, { genres: on ? sideCfg.genres.filter((x) => x !== g) : [...sideCfg.genres, g] })}>
-                      {g}
-                    </button>
-                  );
-                })}
-                {!sideGenres.length && <span className="muted small">No genres on the loaded pairs.</span>}
-              </div>
-              <span className="muted">{SIDES[side].name} BPM</span>
-              <div className="pd-frow">
-                <input type="number" className="pop-num mono" aria-label="Minimum BPM" placeholder="min"
-                  value={sideCfg.bpm?.[0] ?? ""}
-                  onChange={(e) => { const v = +e.target.value; setSide(side, { bpm: v || sideCfg.bpm?.[1] ? [v || 60, sideCfg.bpm?.[1] || 200] : null }); }} />
-                <span className="muted small">to</span>
-                <input type="number" className="pop-num mono" aria-label="Maximum BPM" placeholder="max"
-                  value={sideCfg.bpm?.[1] ?? ""}
-                  onChange={(e) => { const v = +e.target.value; setSide(side, { bpm: v || sideCfg.bpm?.[0] ? [sideCfg.bpm?.[0] || 60, v || 200] : null }); }} />
-              </div>
-              <div className="pd-chips">
-                {SIDE_BPM.map(([label, r]) => (
-                  <button key={label} className={`mini-btn${JSON.stringify(sideCfg.bpm) === JSON.stringify(r) ? " on" : ""}`}
-                    onClick={() => setSide(side, { bpm: r })}>{label}</button>
-                ))}
-              </div>
-              <span className="muted">{SIDES[side].name} key</span>
-              <div className="pd-keygrid">
-                {["A", "B"].flatMap((L) => Array.from({ length: 12 }, (_, i) => `${i + 1}${L}`)).map((k) => {
-                  const on = sideCfg.keys.includes(k);
-                  return (
-                    <button key={k} className={`mono${on ? " on" : ""}`} aria-pressed={on} title={k}
-                      style={{ background: camelotColor(k), opacity: sideCfg.keys.length && !on ? 0.4 : 1 }}
-                      onClick={() => setSide(side, { keys: on ? sideCfg.keys.filter((x) => x !== k) : [...sideCfg.keys, k] })}>
-                      {k}
-                    </button>
-                  );
-                })}
-              </div>
-              {sideCount(sideCfg) > 0 && (
-                <button className="ui-link" onClick={() => setSide(side, { genres: [], bpm: null, keys: [] })}>
-                  Clear {SIDES[side].name} filters
-                </button>
-              )}
-            </div>
-
-            <span className="caps pd-wide-label">Library-wide — sent to the server</span>
+              <span className="muted">across your whole library</span></div>
             <div className="pd-serverfilters">
-              <label>Min match
-                <select value={filters.minScore}
-                  onChange={(e) => setFilters({ minScore: Number(e.target.value) })}>
-                  {MIN_MATCH.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                </select>
-              </label>
               <label title="How much stretching, transposing and grid uncertainty a pair costs">Effort
                 <select value={filters.maxEffort ?? ""}
                   onChange={(e) => setFilters({ maxEffort: e.target.value === "" ? null : Number(e.target.value) })}>
@@ -571,13 +436,7 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
                     <option key={g.genre} value={g.genre}>{g.genre} ({g.n})</option>))}
                 </select>
               </label>
-              <label title="Either side's release year">Era
-                <select value={filters.era} onChange={(e) => setFilters({ era: e.target.value })}>
-                  <option value="">Any</option>
-                  {(options?.eras || []).map((v) => <option key={v} value={v}>{v}</option>)}
-                </select>
-              </label>
-              <label title="The vocal's tempo — the bed is conformed to it">BPM band
+              <label title="The vocal's tempo — the bed is conformed to it">Tempo
                 <select value={filters.bpmBand} onChange={(e) => setFilters({ bpmBand: e.target.value })}>
                   <option value="">Any</option>
                   {(options?.bpm_bands || []).map((v) => <option key={v} value={v}>{v}</option>)}
@@ -607,46 +466,15 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
                   </select>
                 </span>
               </label>
-              <label title="Which section of the vocal plays">Vocal part
-                <select value={filters.vocalLabel} onChange={(e) => setFilters({ vocalLabel: e.target.value })}>
-                  <option value="">Any</option>
-                  {(options?.vocal_labels || []).map((v) => <option key={v} value={v}>{v}</option>)}
-                </select>
-              </label>
-              <label title="Which section of the bed plays under it">Bed part
-                <select value={filters.instLabel} onChange={(e) => setFilters({ instLabel: e.target.value })}>
-                  <option value="">Any</option>
-                  {(options?.inst_labels || []).map((v) => <option key={v} value={v}>{v}</option>)}
-                </select>
-              </label>
-              <label className="pd-check" title="Only pairs whose vocal section has a strong, forward voice">
-                <input type="checkbox" checked={filters.vocalForward}
-                  onChange={(e) => setFilters({ vocalForward: e.target.checked })} />
-                Vocal-forward
-              </label>
-              <label className="pd-check"
-                title={scopeTitle ? "A library-wide view — clear the selected track to use it"
-                  : "One row per acapella: each vocal's best bed, best vocals first"}>
-                <input type="checkbox" checked={filters.perVocal} disabled={!!scopeTitle}
-                  onChange={(e) => setFilters({ perVocal: e.target.checked })} />
-                Best bed per vocal
-              </label>
-              <label className="pd-wide"
-                title="Safest fit first at 0; at 1, cross-genre and cross-era contrast is pulled forward. Only re-orders pairs that already fit, and only under the Score order.">
-                Adventure {Math.round(filters.adventure * 100)}%
-                <input type="range" min="0" max="1" step="0.1" value={filters.adventure}
-                  disabled={order !== "score"}
-                  onChange={(e) => setFilters({ adventure: Number(e.target.value) })} />
-              </label>
             </div>
             <div className="pd-filteractions">
               <button className="btn-ghost" onClick={() => { resetFilters(); resetLoaded(); setSearch(""); }}
-                disabled={!nServer && !nLoaded && !filters.search && !tierOn.length}>Reset all</button>
+                disabled={!nServer && !vocalBpm && !filters.search && !tierOn.length}>Reset all</button>
               <button className="btn-primary pd-filterdone" onClick={() => setOpen(false)}>Done</button>
             </div>
           </div>
         )}
-        <div className="pd-list" ref={listRef}
+        <div className="pd-list" ref={listRef} data-pairs-list tabIndex={-1}
           onClickCapture={open ? (e) => { e.stopPropagation(); setOpen(false); } : undefined}>
           {error && <div className="error-text pd-msg">{error}</div>}
           {empty && TWO_TRACK.test(filters.search) && (
@@ -686,7 +514,7 @@ export function PairDock({ dock, ratings, scopeTrack = null, role, onRole,
           )}
           {!error && !loading && dock.loaded > 0 && rows.length === 0 && (
             <div className="pd-msg"><b>Every pair is filtered out</b>
-              <span>Loosen the tier chips or the pair filters.</span></div>
+              <span>Loosen the tier chips or the tempo range.</span></div>
           )}
           {items}
           {hasMore && !loading && (
