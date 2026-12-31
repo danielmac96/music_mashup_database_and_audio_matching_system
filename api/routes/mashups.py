@@ -315,6 +315,7 @@ def tune_base() -> dict:
     return {"match": current_match_weights(),
             "section": current_float("section_weight"),
             "slot": current_float("slot_weight"),
+            "original": current_float("original_weight"),
             "effort": current_float("effort_weight"),
             "dropinBonus": current_float("dropin_bonus"),
             "alpha": blender.alpha if blender else 0.0}
@@ -732,7 +733,8 @@ def term_report_route() -> dict:
     return term_report(get_pair_feedback(), cands,
                        section_weights=current_section_weights(),
                        match_weights=current_match_weights("vocal_over_instrumental"),
-                       slot_weight=current_float("slot_weight"))
+                       slot_weight=current_float("slot_weight"),
+                       original_weight=current_float("original_weight"))
 
 
 @router.get("/feedback")

@@ -211,6 +211,7 @@ class SaveSettingsRequest(BaseModel):
     timing_tol_ms: Optional[float] = None
     timing_weight: Optional[float] = None
     slot_weight: Optional[float] = None
+    original_weight: Optional[float] = None
     dropin_bonus: Optional[float] = None
     phrase_gap_secs: Optional[float] = None
     allin1_max_secs: Optional[float] = None
@@ -301,7 +302,7 @@ def save_settings(req: SaveSettingsRequest) -> dict:
 
     for name in ("effort_weight", "section_weight", "stem_quality_min",
                  "bpm_max_diff", "key_min_score",
-                 "timing_tol_ms", "timing_weight", "slot_weight",
+                 "timing_tol_ms", "timing_weight", "slot_weight", "original_weight",
                  "dropin_bonus", "phrase_gap_secs",
                  "allin1_max_secs", "demucs_overlap",
                  "learn_k", "learn_alpha_max", "weak_w_build", "weak_w_loop",

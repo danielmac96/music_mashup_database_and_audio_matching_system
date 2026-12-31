@@ -80,6 +80,9 @@ def _fingerprint(db, engine: Optional[str] = None) -> tuple:
                          FROM vocal_phrases),
                       (SELECT COUNT(*) || ':' || COALESCE(SUM(bpm), 0)
                          FROM allin1_analysis),
+                      -- The sidecars the songs' bars are averaged from.
+                      (SELECT COUNT(*) || ':' || COALESCE(MAX(written_at), '')
+                         FROM analysis_frames),
                       (SELECT COUNT(*) || ':' || COALESCE(SUM(LENGTH(separation_pipeline)), 0)
                          FROM songs WHERE separation_pipeline IS NOT NULL),
                       (SELECT COUNT(*) || ':' || COALESCE(SUM(vocal_song_id), 0)
@@ -155,6 +158,17 @@ class _Snapshot:
         # match of the same library starts warm (matcher/phrase_align.py).
         self.cache: Dict = {}
         self.phrases: Dict = {}
+        self._bars: Optional[Dict] = None
+        self._db = db
+
+    def bars(self) -> Dict:
+        """Every song's bars for the original match (matcher/original.py), read
+        with the first call that needs them."""
+        if self._bars is None:
+            from matcher.original import bars_for_songs
+            self._bars = bars_for_songs(set(self.vocal_at) | set(self.bed_at),
+                                        lambda s: self.sections.get(s, []), db_path=self._db)
+        return self._bars
 
 
 _CACHE: Dict[tuple, tuple] = {}
@@ -238,14 +252,20 @@ def rank_partners(segment_id: int, role: str, limit: int = 200,
     # The allin1 engine: phrase placement and the timing gate, exactly as the
     # library run applies them (matcher/sections._timed_section_pairs).
     from matcher.match import run_engine, timing_for
-    from matcher.section_score import SLOT_CEILING, slot_fit
-    from matcher.sections import place_pair, slot_terms, timed_fit
+    from matcher.section_score import (ORIGINAL_CEILING, ORIGINAL_TYPICAL,
+                                       SLOT_CEILING, slot_fit)
+    from matcher.sections import (ORIGINAL_COLUMNS, place_pair, placed_fit,
+                                  timed_fit)
     _engine, timing_base = run_engine(db, cfg, engine=engine)
     if timing_base is not None:
         timing_base["_cache"] = snap.cache
         timing_base["_phrases"] = snap.phrases
+        if timing_base["original_weight"]:
+            timing_base["_bars"] = snap.bars()
     t_weight = float(timing_base["weight"]) if timing_base else 0.0
     s_weight = float(timing_base["slot_weight"]) if timing_base else 0.0
+    o_weight = float(timing_base["original_weight"]) if timing_base else 0.0
+    bars = timing_base["_bars"] if timing_base and o_weight else {}
 
     # The song terms: the scorer's own vectorised pass, one row against the
     # whole other side — gate included (tempo, key, same song, variant, stem
@@ -290,6 +310,8 @@ def rank_partners(segment_id: int, role: str, limit: int = 200,
         rest = sum(scores[k] * w for k, w in weights.items() if k != "key_score")
         effort_floor = effort_total_from_columns({**scores, "effort_pitch": 0.0})
         partner = bed if role == "vocal" else top
+        compared = bars.get(top["song_id"]) is not None \
+            and bars.get(bed["song_id"]) is not None
         for sec in snap.partners[other_role].get(partner["song_id"], ()):
             v_sec, b_sec = (anchor, sec) if role == "vocal" else (sec, anchor)
             other = _statics(sec, role != "vocal", snap.cache)
@@ -301,9 +323,11 @@ def rank_partners(segment_id: int, role: str, limit: int = 200,
                 section_weights, patterns)
             # With timing on, the fit can rise to (1-w)·fit + w (a perfect grid).
             fit_ub = (1.0 - t_weight) * fit + t_weight if timing_base else fit
-            # ...and the slot to the most it can be.
-            if timing_base and s_weight:
-                fit_ub = slot_fit(fit_ub, SLOT_CEILING, s_weight)
+            # ...and the slot and the original match to the most they can be.
+            if timing_base:
+                fit_ub = slot_fit(fit_ub, SLOT_CEILING, s_weight,
+                                  ORIGINAL_CEILING if compared else ORIGINAL_TYPICAL,
+                                  o_weight)
             bound = (((1.0 - section_weight) * (rest + w_key) + section_weight * fit_ub)
                      * (1.0 - effort_weight * effort_floor))
             bounded.append((bound, top, bed, scores, v_sec, b_sec, fit, stretch))
@@ -330,13 +354,12 @@ def rank_partners(segment_id: int, role: str, limit: int = 200,
             if placement.get("timing_ok") == 0:
                 continue                                  # the timing gate
             fit = timed_fit(fit, placement, t_weight)
-            if s_weight:
-                # The slot, as the library run blends it (sections.slot_terms).
-                slot = slot_terms(v_sec, b_sec, stretch, placement, timing)
-                fit = slot_fit(fit, slot["slot"], s_weight)
+            fit, slot = placed_fit(fit, v_sec, b_sec, stretch, placement, timing)
         sp = {"vocal_section_idx": v_sec["section_index"],
               "inst_section_idx": b_sec["section_index"],
               "score_section": round(fit, 4), "_v": v_sec, "_i": b_sec}
+        if placement is not None:
+            sp.update({c: placement.get(c) for c in ORIGINAL_COLUMNS})
         s = dict(scores)
         _apply_measured_harmony(top, bed, s, sp, lambda sid: sections_of(sid, []),
                                 weights, effort_weight, cache=snap.cache)

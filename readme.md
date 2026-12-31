@@ -354,7 +354,7 @@ what the numbers cannot promise), measured harmony, bass clash, effort, the
   kept them apart. Pair words in it (`dropin 8A~ strong free loved
   124-128`, the vocal's tempo) are previewed and pinned on ⏎ as removable filters.
 - **Why this pair**: a thin bar on every card — the match terms, the section
-  fit, the slot, the learned model's adjustment (`score_total −
+  fit, the slot, the match with the vocal's original backing, the learned model's adjustment (`score_total −
   score_rule`) and the effort discount; the numbers are its tooltip.
 - A strip under the header says when pairs are stale (`↻ Re-score · N
   changed`). **★ Keepers** (here or on the rail) lists everything you rated
@@ -545,6 +545,7 @@ Resolution order: **environment variable > `settings.json` > default.**
 | Keep drums/bass/other after allin1 | `MASHUP_KEEP_ANALYSIS_STEMS` | `keep_analysis_stems` | on (Settings → Storage shows what off frees; §5.3) |
 | Keep the per-frame `.npz` sidecars | `MASHUP_KEEP_ANALYSIS_FRAMES` | `keep_analysis_frames` | on (off puts the fallback cut on librosa transforms) |
 | Timing gate / weight / phrase gap | `MASHUP_TIMING_TOL_MS` / `MASHUP_TIMING_WEIGHT` / `MASHUP_PHRASE_GAP_SECS` | `timing_tol_ms` / `timing_weight` / `phrase_gap_secs` | `25` ms / `0.30` / `0.6` s |
+| Original-match weight | `MASHUP_ORIGINAL_WEIGHT` | `original_weight` | `0.32` (0 switches the comparison off, with its transpose and landing bar) |
 | Slot weight / Drop-in bonus | `MASHUP_SLOT_WEIGHT` / `MASHUP_DROPIN_BONUS` | `slot_weight` / `dropin_bonus` | `0.20` (0 scores as before the term existed) / `0.02` (an order key, never the stored score) |
 | Partners every track keeps under the row cap | `MASHUP_RESERVE_PARTNERS` | `reserve_partners` | `8` per side (0 = the cap alone) |
 | Learning blend: k / α cap | `MASHUP_LEARN_K` / `MASHUP_LEARN_ALPHA_MAX` | `learn_k` / `learn_alpha_max` | `40` / `0.8` (α = n_strong / (n_strong + k)) |
@@ -889,6 +890,36 @@ what each transpose costs; the best rotation is the transposition and replaces
 `key_score`. "Unsure" is the library's 20th percentile of confidences
 (`app_prefs.harmony_unsure_below`). **Bass clash** advises a high-pass.
 
+Where the original match (below) compared the pair, its transpose is used
+instead, the vocal's notes are judged at it, and `key_score` is half each
+(`harmony.pair_harmony`).
+
+**The original match** (`score_original`; `matcher/original.py`). A vocal
+already has one bed it certainly works with: its own instrumental. So a new
+bed is compared with that one, bar for bar, where the placement puts them:
+
+- **chords and bass** (0.6) — each bar's mean chroma of the two instrumentals
+  (0.75) and the two bass stems (0.25), averaged over the overlap at the best
+  transpose, net of what moving the bed costs;
+- **tonal balance** (0.2) — how alike the two sections spread over eight bands;
+- **level** (0.2) — whether the two rise and fall together, each bar's level
+  against its own song's loud bars.
+
+It answers two more questions. The **transpose** is the one at which the two
+instrumentals agree, a far sharper reading than a melody's notes. And the
+vocal's **landing bar** is where they agree best: the bed section's first bar,
+or 8 or 16 bars in (`phrase_align.LANDING_BARS`), tried best first and still
+subject to the timing gate. The first bar keeps its place unless another beats
+it by `LANDING_MARGIN`.
+
+It takes `original_weight` (0.32) of the pairing's fit, the timed fit and the
+slot sharing the rest as they would without it, in one blend (`sections.placed_fit` → `section_score.slot_fit`), and sets the
+order a vocal section's beds are tried in. A pair that cannot be compared
+stores `NULL` and takes `ORIGINAL_TYPICAL` (0.50). The bars (`song_bars`, about
+5 KB a song) are averaged from the frame sidecars the first time a song is
+scored, and again when its stems or its bar lines change: nothing is decoded or
+re-analysed. Weight 0 switches the whole comparison off.
+
 **The bed's transpose has one definition**, `matcher/recipe.bed_shift`: the
 measured shift when it is sure, else the Camelot estimate (§7). **The recipe**
 (`recipe.pair_recipe`) is everything done to build a pair — fold, stretch,
@@ -947,10 +978,8 @@ pairing's fit, after the timing blend, so it decides *which* bed section a
 vocal section is paired with — and which of a section's bed candidates are
 placed at all — and reaches `score_total` through the section fit. Because it
 needs the placement it lives beside the timing score
-(`sections._timed_section_pairs`, `segment_match.rank_partners`), not in
-`score_section_pair`. The transpose it reads is the Camelot estimate for the
-two songs: the measured shift is not known until a pairing has won, and
-whether it is trusted depends on a threshold the run itself rewrites.
+(`sections.placed_fit`), not in `score_section_pair`. The transpose it reads
+is the original match's, else the Camelot estimate for the two songs.
 
 **Phrase windows** (`phrase_align.best_window`). For each **kept** pairing,
 the 8- or 16-bar window to build and to play: a vocal phrase start (the
@@ -987,9 +1016,8 @@ overlay plays from that bar to the sections' ends.
 section pair it prices **every landing** — each bed downbeat of the bed
 section with room for four bars after it — of the vocal's chosen phrase
 (`phrase_align.vocal_phrase_options`; the first is the library run's):
-`phrase_align.place` with that landing (and phrase) forced, then exactly the
-section search's blend (`score_section_pair` → `timed_fit` → `slot_terms` /
-`slot_fit`), the measured harmony and section fit on `match.pair_context`'s
+`sections.place_pair` with that landing (and phrase) forced, then exactly the
+section search's blend (`score_section_pair` → `timed_fit` → `placed_fit`), the measured harmony and section fit on `match.pair_context`'s
 song terms (the context `score_pair` itself is built from), `sections._pair_row`
 → `candidate_dict`, and the active model's blend as Segments applies it. So the
 library's landing is `score_pair`'s stored row column for column, and every
@@ -1056,7 +1084,7 @@ could store more does not price every song pair:
 1. every gated song pair gets a **ceiling** — the most any of its rows could
    total: its own song terms, the key term at the best harmony its sections'
    chroma could measure, a free transpose, its sections' best voice, a perfect
-   duration fit, a perfect grid and a perfect slot;
+   duration fit, a perfect grid, a perfect slot and a perfect original match;
 2. pairs are priced exactly, in tiers of falling ceiling; once the keeper is
    full a pair whose ceiling is under its cut is skipped, and the run ends when
    the cut reaches the next tier's ceiling;
@@ -1245,7 +1273,7 @@ Each shape below is pinned by a contract test.
   — says any connection committed, and built once at server start
   (`warm_library_cache`). Served gzipped when the browser asks.
 - **The ranking weights**: every dock listing (`GET /api/mashups`) carries `tune` —
-  the generic normalised `match` weights, `section`, `slot`, `effort`,
+  the generic normalised `match` weights, `section`, `slot`, `original`, `effort`,
   `dropinBonus` and the active model's `alpha` — the weights its totals were
   ranked with. The Why bar (`frontend/src/why.js`) reads them: its parts add up
   to the row's stored total (`tests/test_why_bar.py` runs it under Node against
@@ -1391,7 +1419,7 @@ their section indexes, or flags `sections_stale`, by the judgements' own rule.
 | `downloader/download.py` | SoundCloud-first download, verified YouTube fallback, re-verify |
 | `stems/` | `separate.py` (htdemucs, four sources + summed instrumental), `demucs_mps.py` (the same Demucs on the Mac's GPU) |
 | `analysis/` | `essentia_groups.py` (the analyser), `ml_models.py` (EffNet heads), `project.py` (payloads → `features`), `allin1_runner.py`, `structure.py` (the cut and per-section measurements), `phrases.py`, `hooks.py`, `quality.py`, `vocals.py`, `analyze.py` (shared tempo/key helpers), `decode.py`, `frames.py`, `registry.py` + `cache.py` (feature groups), `timeseries.py` (sidecars), `attributes.py`, `compare.py`, `threads.py` |
-| `matcher/` | `match.py`, `sections.py`, `section_score.py`, `patterns.py`, `harmony.py`, `alignment.py`, `phrase_align.py`, `effort.py`, `recipe.py`, `plan.py`, `compat.py`, `dedup.py`, `features.py`, `model_scorer.py`, `learning.py` (labels, ranker, blend, shadow gate, tick), `term_report.py`, `segment_match.py`, `overlay.py` (the ghost-slot overlay: every landing of a placement, priced) |
+| `matcher/` | `match.py`, `sections.py`, `section_score.py`, `original.py` (the bed against the vocal's own instrumental), `patterns.py`, `harmony.py`, `alignment.py`, `phrase_align.py`, `effort.py`, `recipe.py`, `plan.py`, `compat.py`, `dedup.py`, `features.py`, `model_scorer.py`, `learning.py` (labels, ranker, blend, shadow gate, tick), `term_report.py`, `segment_match.py`, `overlay.py` (the ghost-slot overlay: every landing of a placement, priced) |
 | `render/` | `dsp.py`, `master.py`, `mixdown.py`, `session.py`, `exports.py` |
 | `frontend/src/` | `App.jsx`; `shell/` (`Sidebar` — the rail and `RETIRED_ROUTES`); `components/` (screens; `parts/` — the Library's Parts mode and its dock; `segments/` — the parts table and its filters; `AnalysisPanels.jsx` — the attribute picker, the analyser status; `pairs/pairModel.js`; `ui/primitives.jsx`); `hooks/`; `engine/` (`MashupEngine`, decode, grid); `api.js`, `events.js` (the pair-event buffer), `features.js` (what is switched off: exports), `why.js` (the Why bar), `studioMix.js` (what a Studio rating saves), `theme.js`, `attributes.js`; `public/soundtouch-processor.js` |
 | `scripts/` | `bench_one_pass.py` (one pass over a folder, per stage, and the once-per-track check), `bench_allin1_models.py` (ensemble vs a fold), `bench_demucs_device.py` (stem separation on the GPU against the CPU, on one song), `db_report.py` (what the database holds, read-only), `ingest_urls.py` (a library from a list of links), `fetch_essentia_models.py`, `synth_library.py` (a seeded synthetic library with planted drop-in pairs, no audio), `bench_scale.py` (scoring, listing and API cost at 2k / 5k / 10k tracks), `sim_learning.py` (a synthetic listener judging through the dock while the learning loop retrains: NDCG@10 against the rules), `bench_overlay.py` (the overlay's payload cached and uncached, and planted phrase starts against the originals), `sim_import.py` (a batch import replayed on measured stage times: time to the first Drop-in pair, arrival order against partner-aware), `timing_gate_share.py` (the share of section pairings passing the timing gate at 25 / 40 / 60 ms, and stored phrase starts against hand marks; read-only), `storage_report.py` (disk per kind and per track, measured, and projected to another size), `dedup_report.py` (how the EffNet duplicate check splits a library; read-only) |
@@ -1415,9 +1443,12 @@ their section indexes, or flags `sections_stale`, by the judgements' own rule.
   payload. Disposable.
 - `sections` — the fallback (and provisional) cut; `sections_allin1` — allin1's;
   `vocal_phrases`; `allin1_analysis`; `allin1_embeddings`.
+- `song_bars` — each song's chords, bass and level per bar, for the original
+  match (§5.7; migration 14). Disposable.
 - `mashup_candidates` — one row per section pair: sub-scores, effort, section
   terms, harmony, alignment, timing, the slot (`score_slot`, its two parts
-  and `slot_occupancy`), the phrase window and where it plays (`window_vocal_*`, migration
+  and `slot_occupancy`), the original match (`score_original`, `original_*`,
+  migration 14), the phrase window and where it plays (`window_vocal_*`, migration
   12, with `effort_downbeat`), `dropin_mask` / `camelot_shift`, engine, scorer +
   model version, `score_rule` (the rule's total) and `model_prob` (the active
   model's probability; `score_total` is their blend, §5.8). Indexed for
@@ -1558,9 +1589,10 @@ their section indexes, or flags `sections_stale`, by the judgements' own rule.
   call `section_terms` (hot loop); a test pins the two copies together.
 - **A term that needs the placement follows the timing score, not
   `score_section_pair`.** `score_slot` reads where the pair landed, so it is
-  computed once per placed pairing (`sections.slot_terms`) and blended after
-  the timing blend — in `_timed_section_pairs` and in
-  `segment_match.rank_partners`, which must stay the same arithmetic (a test
+  computed once per placed pairing (`sections.slot_terms`), as
+  `score_original` is by `sections.place_pair`, and both are blended after the
+  timing blend by `sections.placed_fit` — which `_timed_section_pairs`,
+  `segment_match.rank_partners` and the overlay all call (a test
   deletes stored rows and checks Segments recomputes them to the digit). Its
   columns are in `SECTION_PAIR_COLUMNS` (`models.SLOT_COLUMNS`), its ceiling
   in `_score_pruned`, its row in the term report.
@@ -2132,6 +2164,39 @@ It takes about a quarter longer: twice as many bed sections are placed per
 vocal section (`TIMED_CANDIDATES` 8), since most now tie on the fit. Re-run
 Score library after upgrading; until then no pair is tagged Drop-in.
 
+**The original match** (§5.7; 2026-12-31, the same VM). No pop audio: the
+songs are a synthetic library of 387 whose chords and bass, bar by
+bar, are real music — 166 pairs of Bach chorales that set the **same hymn tune**
+to a different accompaniment, each moved to a random key. One setting's vocal
+over the other's accompaniment is a pair known to work, so its rank says
+whether the scorer can hear it. "Badly cut" starts 40 % of the sections one to
+seven bars off their phrase, as an automatic cut does.
+
+| | Without it (weight 0) | With it, badly cut | With it, cut cleanly |
+|---|---|---|---|
+| The proven partner's median rank for its vocal | 109 | 39 | 29 |
+| In the vocal's top five · top ten | 5 % · 8 % | 27 % · 31 % | 32 % · 37 % |
+| Transposed to the right key | 36 % | 91 % | 89 % |
+| Landing on the right bar | — | 90 % | — |
+
+The prototype's target (median 27, 39 % in the top ten, 91 % right key) is
+narrowly missed. On two plain 300-track synthetic libraries with a bar table per
+song (no real music, so only the balance and the cost are of interest):
+
+| | Without it | With it | Share possible |
+|---|---|---|---|
+| Beds nobody sang over, in the top 500 | 22.8 % · 1.6 % | 41.0 % · 30.4 % | 25 % |
+| Choruses among those 500 beds | 40 % · 66 % | 31 % · 39 % | 39 % |
+| Score library | 112 s · 91 s | 149 s · 127 s | |
+
+The second library plants ten drop-ins, each on a sung chorus with its bands
+cleared for the vocal, so those choruses crowd its top without the comparison.
+Score library takes 1.3 to 1.4 times as long, and up to twice as long where
+the row cap prunes it (130 tracks, 800 rows: 7.6 s to 15.0 s; 13.6 s to 24.2 s
+with each track's reserve). The first run after upgrading also averages each
+song's stored frames into its bars, once (about 7 ms and 5 KB a song). Re-run
+Score library after upgrading.
+
 ## 9. Open work
 
 1. **Measure a fresh library end to end** — `scripts/bench_one_pass.py` over
@@ -2184,9 +2249,9 @@ Score library after upgrading; until then no pair is tagged Drop-in.
 7. **Engine:** the best 8/16-bar **phrase window** of each kept pairing is
    played everywhere (§5.7), but scored at weight 0, after the pairing has
    won. Still open: windows that compete for the
-   rank, 32 bars, per-bar
-   chroma for progressions, stem quality as a section term. The slot's
-   register reads the Camelot transpose, not the measured one (§5.7).
+   rank, 32 bars, stem quality as a section term. The original match (§5.7) has
+   met arranged hymns and synthetic songs, not pop records: its weight and its
+   landing margins are set by hand.
 8. **Check the EffNet dedup threshold on real records** (§5.6): run
    `docker compose exec app python scripts/dedup_report.py` and listen to the
    same-title pairs nearest 0.95 before moving `AUDIO_CONFIRM_MIN`.

@@ -480,6 +480,60 @@ def phrases_for_songs(song_ids, db_path: Optional[Path] = None) -> Dict[int, Lis
     return out
 
 
+# ── Bars: each song's notes and level, one row per bar (matcher/original.py) ──
+
+def song_bars(song_ids, db_path: Optional[Path] = None):
+    """(stored, frames): the stored bars of each song as arrays, and which
+    sidecars its bars would be averaged from now — {song_id: {"key",
+    "pipeline"}}, without a song whose instrumental has none."""
+    import numpy as np
+    ids = sorted({int(i) for i in song_ids if i is not None})
+    stored: Dict[int, Dict] = {}
+    sides: Dict[int, Dict] = {}
+    conn = _conn(db_path)
+    try:
+        for k in range(0, len(ids), 500):
+            chunk = ids[k:k + 500]
+            marks = ",".join("?" * len(chunk))
+            for r in conn.execute(f"SELECT * FROM song_bars WHERE song_id IN ({marks})", chunk):
+                stored[r["song_id"]] = {
+                    "version": r["version"], "grid_key": r["grid_key"],
+                    "frames_key": r["frames_key"],
+                    "starts": np.frombuffer(r["starts"], dtype=np.float32),
+                    "notes": np.frombuffer(r["notes"], dtype=np.uint8).reshape(-1, 2, 12),
+                    "level": np.frombuffer(r["level"], dtype=np.uint8)}
+            for r in conn.execute(
+                    f"""SELECT f.song_id, f.stem_type, f.pipeline, f.content_hash, f.version
+                        FROM analysis_frames f JOIN songs s ON s.id = f.song_id
+                        WHERE f.song_id IN ({marks})
+                          AND f.stem_type IN ('instrumental', 'bass')
+                          AND f.pipeline = COALESCE(NULLIF(s.separation_pipeline, ''), ?)""",
+                    (*chunk, PIPELINE)):
+                side = sides.setdefault(r["song_id"], {"pipeline": r["pipeline"]})
+                side[r["stem_type"]] = f"{r['content_hash']}:{r['version']}"
+    finally:
+        conn.close()
+    return stored, {sid: {"pipeline": side["pipeline"],
+                          "key": f"{side['instrumental']}|{side.get('bass', '')}"}
+                    for sid, side in sides.items() if "instrumental" in side}
+
+
+def put_song_bars(rows: List[Dict], db_path: Optional[Path] = None) -> None:
+    """Store freshly averaged bars, replacing each song's."""
+    conn = _conn(db_path)
+    try:
+        conn.executemany(
+            """INSERT OR REPLACE INTO song_bars
+                 (song_id, version, grid_key, frames_key, starts, notes, level)
+               VALUES (?,?,?,?,?,?,?)""",
+            [(r["song_id"], r["version"], r["grid_key"], r["frames_key"],
+              r["starts"].tobytes(), r["notes"].tobytes(), r["level"].tobytes())
+             for r in rows])
+        conn.commit()
+    finally:
+        conn.close()
+
+
 # ── Which pipeline made a song's stems (songs.separation_pipeline) ─────────────
 
 def set_live_pipeline(song_id: int, pipeline: str, db_path: Optional[Path] = None) -> None:

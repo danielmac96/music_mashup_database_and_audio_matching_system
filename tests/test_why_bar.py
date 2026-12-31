@@ -78,21 +78,21 @@ def scored(tmp_path_factory):
 
 def test_the_listing_sends_the_weights_it_ranked_with(scored):
     tune = scored["tune"]
-    assert set(tune) == {"match", "section", "slot", "effort", "dropinBonus", "alpha"}
+    assert set(tune) == {"match", "section", "slot", "original", "effort", "dropinBonus", "alpha"}
     assert abs(sum(tune["match"].values()) - 1.0) < 1e-9
     assert tune["alpha"] == 0.0                      # no model: the rule's totals
     assert len(scored["candidates"]) > 40
 
 
 def test_the_bars_parts_add_up_to_the_stored_total(scored, tmp_path):
-    """match + section + slot + effort is the rule's own stored total (to the
+    """match + section + slot + original + effort is the rule's own stored total (to the
     stored terms' rounding), and the learned part is the model's change."""
     rows = [r for r in scored["candidates"] if r.get("score_section") is not None]
     out = _run(tmp_path, """
       console.log(JSON.stringify(D.rows.map((r) => T.whyTerms(r, D.tune))));
     """, {"rows": rows, "tune": scored["tune"]})
     for t, r in zip(out, rows):
-        rule = t["match"] + t["section"] + t["slot"] + t["effort"]
+        rule = t["match"] + t["section"] + t["slot"] + t["original"] + t["effort"]
         assert abs(rule - r["score_rule"]) < 2e-3
         assert t["learned"] == 0 and t["total"] == r["score_total"]
         assert t["effort"] <= 0

@@ -8,10 +8,10 @@ pair it prices EVERY landing — every downbeat of the bed section the vocal's
 phrase could start on — with the scorer's own functions, so dragging the vocal
 on the canvas only looks a row up:
 
-  placement   ``phrase_align.place`` with a forced landing (and, for another
+  placement   ``sections.place_pair`` with a forced landing (and, for another
               phrase, a forced phrase) — no second aligner;
   section fit ``sections.score_section_pair`` → ``timed_fit`` → ``slot_terms``
-              / ``slot_fit``, as ``sections._timed_section_pairs`` and
+              / ``placed_fit``, as ``sections._timed_section_pairs`` and
               ``segment_match.rank_partners`` blend them;
   the total   ``match._apply_measured_harmony`` and ``_apply_section_fit`` on
               ``match.pair_context``'s song terms — score_pair's;
@@ -70,8 +70,7 @@ def score_placement(ctx: Dict, v_sec: Dict, b_sec: Dict, placement: Dict) -> Dic
     from database.models import candidate_dict
     from matcher.match import _apply_measured_harmony, _apply_section_fit, dropin_facts
     from matcher.patterns import current_patterns
-    from matcher.section_score import slot_fit
-    from matcher.sections import _pair_row, score_section_pair, slot_terms, timed_fit
+    from matcher.sections import _pair_row, placed_fit, score_section_pair, timed_fit
 
     top, bed, timing = ctx["top"], ctx["bed"], ctx["timing_ctx"]
     stretch, weights = ctx["stretch"], ctx["weights"]
@@ -83,10 +82,7 @@ def score_placement(ctx: Dict, v_sec: Dict, b_sec: Dict, placement: Dict) -> Dic
     slot = None
     if timing is not None:
         fit = timed_fit(fit, placement, float(timing["weight"]))
-        ws = float(timing.get("slot_weight") or 0.0)
-        if ws:
-            slot = slot_terms(v_sec, b_sec, stretch, placement, timing)
-            fit = slot_fit(fit, slot["slot"], ws)
+        fit, slot = placed_fit(fit, v_sec, b_sec, stretch, placement, timing)
     sp = _pair_row(v_sec, b_sec, v_sec["section_index"], b_sec["section_index"],
                    fit, stretch, top.get("bpm"), patterns=patterns,
                    placement=placement if timing is not None else None,
@@ -266,10 +262,10 @@ def build(bed_id: int, vocal_id: int, vs: int, bs: int, phrase: int = 0,
     from database import models
     from matcher.match import pair_context
     from matcher.phrase_align import (MIN_OVERLAP_BARS, _downbeats, _phrased,
-                                      best_window, place, play_spans,
+                                      best_window, play_spans,
                                       vocal_phrase_options)
     from matcher.recipe import bed_shift
-    from matcher.sections import bed_phrases as _bed_phrases
+    from matcher.sections import bed_phrases as _bed_phrases, place_pair
 
     db = db_path if db_path is not None else models.DB_PATH
     ctx = pair_context(int(vocal_id), int(bed_id), db)
@@ -283,7 +279,6 @@ def build(bed_id: int, vocal_id: int, vs: int, bs: int, phrase: int = 0,
     timing = ctx["timing_ctx"]
     stretch = ctx["stretch"]
     tol = float(timing["tol_ms"]) if timing else 25.0
-    ratios = timing.get("ratios", (0.125, 0.25, 0.5, 1.0, 2.0, 4.0)) if timing else ()
     v_phrases = timing.get("vocal_phrases") if timing else None
     b_phrases = _bed_phrases(timing, b_sec) if timing else None
     options = vocal_phrase_options(v_sec, v_phrases)
@@ -297,8 +292,8 @@ def build(bed_id: int, vocal_id: int, vs: int, bs: int, phrase: int = 0,
     placements: List[Dict] = []
     default_k = None
     if timing is not None and b_dbs and chosen.get("downbeat") is not None:
-        common = dict(phrases=v_phrases, tol_ms=tol, ratios=ratios)
-        default = place(v_sec, b_sec, stretch, phrase=None if pi == 0 else chosen, **common)
+        hung = None if pi == 0 else chosen
+        default = place_pair(v_sec, b_sec, stretch, timing, phrase=hung)
         land0 = default.get("bed_landing_sec")
         if land0 is not None:
             default_k = min(range(len(b_dbs)), key=lambda k: abs(b_dbs[k] - land0))
@@ -311,8 +306,8 @@ def build(bed_id: int, vocal_id: int, vs: int, bs: int, phrase: int = 0,
                 if (float(b_sec.get("end_sec") or 0.0) - b_dbs[k]) / max(stretch, 1e-6) \
                         < MIN_OVERLAP_BARS * bar / max(stretch, 1e-6) * 0.95:
                     continue
-                pl = place(v_sec, b_sec, stretch, phrase=None if pi == 0 else chosen,
-                           landings=(k,), **common)
+                pl = place_pair(v_sec, b_sec, stretch, timing, phrase=hung,
+                                landings=[k])
             if pl.get("bed_landing_sec") is None:
                 continue
             row = score_placement(ctx, v_sec, b_sec, pl)
