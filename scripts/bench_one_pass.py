@@ -126,10 +126,12 @@ def machine() -> str:
 def tools() -> str:
     """Which engines this Python can run, and why one cannot."""
     from analysis import allin1_runner, essentia_groups
-    from stems.separate import demucs_device
+    from stems.separate import separation_devices
+    first = separation_devices()[0]
+    where = "the kept Mac GPU engine" if first == "mlx" else first
     return (f"Essentia {'ok' if essentia_groups.available() else 'MISSING'} · "
             f"allin1 {allin1_runner.missing() or 'ok'} · "
-            f"Demucs on {demucs_device()}")
+            f"Demucs on {where}")
 
 
 def pick_sample(folder: Path, n: int) -> List[Path]:
@@ -163,6 +165,9 @@ def run_sample(n: int, folder: Optional[Path] = None) -> int:
         models = Path(config.DATA_DIR) / "essentia_models"
         if models.is_dir():                     # not downloaded a second time
             shutil.copytree(models, scratch / "essentia_models")
+        from mac_gpu import client
+        if client.env_dir().is_dir():           # the kept engines, found by data dir
+            (scratch / client.env_dir().name).symlink_to(client.env_dir().resolve())
         env = {**os.environ, "MASHUP_DB_PATH": str(scratch / "bench.db"),
                "MASHUP_AUDIO_ROOT": str(scratch / "audio"),
                "MASHUP_DATA_DIR": str(scratch)}
@@ -432,6 +437,17 @@ def main(argv=None, *, db_path: Optional[Path] = None,
         print(f"  song {sid}: {row.get('status')} / allin1 "
               f"{row.get('allin1_state')} in {time.perf_counter() - t0:.0f} s"
               + (f" — {row['last_error']}" if row.get("last_error") else ""))
+    # allin1 is a job of its own behind the first pairs (readme §2): run it here,
+    # or the slowest step after separation would go untimed.
+    from analysis import allin1_runner
+    if not allin1_runner.missing():
+        for sid in song_ids:
+            if _song_state(sid, db).get("allin1_state") != "queued":
+                continue
+            t0 = time.perf_counter()
+            pipeline_worker.run(jobs.new_job("pipeline", song_id=sid), sid)
+            print(f"  song {sid}: allin1 {_song_state(sid, db).get('allin1_state')}"
+                  f" in {time.perf_counter() - t0:.0f} s more")
     wall = time.perf_counter() - wall0
 
     by_group, peak_measured = _timings(song_ids, db_path=db)

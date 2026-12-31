@@ -494,3 +494,48 @@ def test_the_blocked_message_keeps_a_readable_width():
     word a line and ran off the edge."""
     jsx = (ROOT / "frontend/src/components/AnalysisPanels.jsx").read_text(encoding="utf-8")
     assert 'an-warn" style={{ flex: "3 1 280px" }}' in jsx
+
+
+def test_sample_finds_the_kept_mac_engines_and_leaves_them_in_place(
+        bench, tmp_path, monkeypatch):
+    """The engines live in the data dir, which --sample replaces: without the
+    link it would time the engines the app does not use."""
+    import subprocess
+    from mac_gpu import client
+    songs, env = tmp_path / "songs", tmp_path / "real" / "mac_gpu_env"
+    songs.mkdir()
+    env.mkdir(parents=True)
+    (songs / "a.mp3").write_bytes(b"a")
+    (env / "ready.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(client, "env_dir", lambda: env)
+    seen = {}
+
+    def fake_run(cmd, env=None, **kw):
+        seen["ready"] = (Path(env["MASHUP_DATA_DIR"]) / "mac_gpu_env" / "ready.json").is_file()
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(bench.subprocess, "run", fake_run)
+    try:
+        assert bench.main([str(songs), "--sample", "1"]) == 0
+    except OSError:
+        pytest.skip("this system does not allow symlinks")
+    assert seen["ready"] and (env / "ready.json").is_file()
+
+
+def test_the_queued_allin1_run_is_timed_too(bench, db, tmp_path, monkeypatch, capsys):
+    from analysis import allin1_runner
+    from api.workers import pipeline_worker
+    from database import alignment
+    calls = []
+
+    def run(job_id, song_id):
+        first = song_id not in calls
+        calls.append(song_id)
+        _record(db, "analysis" if first else "allin1", song_id, ms=1000.0)
+        alignment.set_allin1_state(song_id, "queued" if first else "done", db_path=db)
+
+    monkeypatch.setattr(pipeline_worker, "run", run)
+    monkeypatch.setattr(allin1_runner, "missing", lambda: None)
+    assert bench.main([str(_folder(tmp_path))], db_path=db, data_dir=tmp_path / "d") == 0
+    assert calls == [1, 2, 3, 1, 2, 3]          # every first pair before any allin1
+    assert "song 3: allin1 done" in capsys.readouterr().out

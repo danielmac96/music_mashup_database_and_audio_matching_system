@@ -301,7 +301,8 @@ def do_stems(song_id: int, on_progress: ProgressCb = None) -> dict:
     instrumental (stems/separate.py). Stems tagged by anything other than
     ``separator_tag()`` were made by an older build and are re-separated."""
     from database import alignment
-    from stems.separate import demucs_device, demucs_threads, separate, separator_tag
+    from stems.separate import (demucs_threads, separate, separation_devices,
+                                separator_tag)
 
     conn = get_conn()
     row = conn.execute(
@@ -333,10 +334,9 @@ def do_stems(song_id: int, on_progress: ProgressCb = None) -> dict:
             # Demucs' threads come out of the one core budget
             # (analysis/threads.py), so analyses beside it never oversubscribe.
             from analysis.threads import hold
-            device = demucs_device()
-            # The Mac's GPU failing costs time, never the track: the CPU
-            # separates it, with the CPU's own share of the budget.
-            for dev in (device, "cpu") if device == "mps" else (device,):
+            # The Mac's GPU failing costs time, never the track: the next
+            # engine separates it, with its own share of the budget.
+            for dev in separation_devices():
                 with hold(demucs_threads(dev), "demucs"):
                     stems = separate(
                         song_id=row["id"], title=row["title"], audio_path=raw_path,
@@ -345,9 +345,9 @@ def do_stems(song_id: int, on_progress: ProgressCb = None) -> dict:
                     )
                 if stems:
                     break
-                if dev == "mps":
-                    log.warning("Separation on the Mac's GPU failed for song %s; "
-                                "using the CPU", song_id)
+                if dev in ("mlx", "mps"):
+                    log.warning("Separation on the Mac's GPU (%s) failed for song "
+                                "%s; trying the next engine", dev, song_id)
             tinfo["failed"] = not stems
             if stems and stems.get("separator") is None:
                 tinfo["grp"] = "stems.reused"
@@ -1036,8 +1036,8 @@ def do_allin1(song_id: int, on_progress: ProgressCb = None,
     before failing. Shares the stems gate, so it never runs beside Demucs."""
     from analysis import allin1_runner as runner
     from analysis.cache import cached
-    from config import (ALLIN1_THREADS, current_allin1_device, current_float,
-                        current_int, current_keep_analysis_stems)
+    from config import (current_allin1_device, current_float, current_int,
+                        current_keep_analysis_stems)
     from database import alignment
 
     conn = get_conn()
@@ -1098,13 +1098,19 @@ def do_allin1(song_id: int, on_progress: ProgressCb = None,
             raise MemoryError(why_not)
         last = None
         for attempt in range(ALLIN1_RETRIES + 1):
+            # The retry is on the torch engine: when the Mac's GPU one failed, a
+            # second go at it would most likely fail the same way.
+            device = current_allin1_device()
+            if attempt and not runner.missing_torch():
+                device = "cpu" if device == "mps" else device
+            threads = runner.threads(device)
             try:
                 from analysis.threads import hold
-                with hold(ALLIN1_THREADS, "allin1"), runner.PeakRss() as rss:
+                with hold(threads, "allin1"), runner.PeakRss() as rss:
                     t0 = time.perf_counter()
                     result = runner.run(full, sources if have4 else None,
-                                        device=current_allin1_device(),
-                                        timings=timings, threads=ALLIN1_THREADS)
+                                        device=device, timings=timings,
+                                        threads=threads)
                     ms = (time.perf_counter() - t0) * 1000.0
                     summary = runner.summarise(result, content_hash=key,
                                                demixed_by=demixed_by, ms=ms)
