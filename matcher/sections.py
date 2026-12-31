@@ -425,7 +425,8 @@ _UNREAD = object()
 
 def place_pair(v: Dict, i: Dict, stretch: float, timing: Dict,
                phrase: Optional[Dict] = None,
-               landings: Optional[List[int]] = None, compared=_UNREAD) -> Dict:
+               landings: Optional[List[int]] = None, compared=_UNREAD,
+               shift: Optional[int] = None) -> Dict:
     """One section pair placed (phrase_align.place), with how the bed compares
     with the vocal's own original there (matcher/original.terms, the
     ORIGINAL_COLUMNS) on the same dict.
@@ -433,7 +434,8 @@ def place_pair(v: Dict, i: Dict, stretch: float, timing: Dict,
     The landing bar is the one where the two beds agree best of those that
     hold the timing gate. ``phrase`` and ``landings`` are the overlay's;
     ``compared`` is this bed's entry of original_landings, when the caller
-    already has it."""
+    already has it. ``shift`` is a transpose chosen by hand
+    (matcher/corrections.py), carried as ``chosen_shift``."""
     from matcher.phrase_align import place, place_cached
     if compared is _UNREAD:
         compared = original_landings(v, [i], stretch, timing, phrase, landings)[0]
@@ -451,9 +453,11 @@ def place_pair(v: Dict, i: Dict, stretch: float, timing: Dict,
         from matcher import original
         found, _bars, lands, _top = compared
         at = min(range(len(lands)), key=lambda k: abs(lands[k] - out["bed_landing_sec"]))
-        got = found.at(at)
+        got = found.at(at, shift)
         if got is not None:
             out.update(original.terms(got, v, i))
+    if shift is not None:
+        out = {**out, "chosen_shift": int(shift)}
     return out
 
 

@@ -233,14 +233,16 @@ def pair_harmony(vocal_section: Optional[dict], bed_section: Optional[dict],
     matcher/original.py). The transpose is then the original match's — the one
     that puts the new bed's chords and bass on those the vocal was written over,
     a far sharper reading than a melody's notes — the vocal's notes are judged
-    at that transpose, and the fit is half each."""
+    at that transpose, and the fit is half each. A transpose chosen by hand
+    (``chosen_shift``, matcher/corrections.py) is judged instead of either."""
     h = section_harmony(vocal_section, bed_section, cache=cache)
     notes = (placed or {}).get("original_notes")
-    shift = (placed or {}).get("original_shift")
-    if notes is None or shift is None:
+    chosen = (placed or {}).get("chosen_shift")
+    shift = (placed or {}).get("original_shift") if chosen is None else chosen
+    if shift is None or (notes is None and (chosen is None or not h["known"])):
         return h
     shift = int(shift)
-    fit, clash = float(notes), {"clash": False, "advice": None}
+    fit, clash = float(notes or 0.0), {"clash": False, "advice": None}
     v = _vec_of(_side_chroma(vocal_section, "chroma_vocal"), cache)
     b = _vec_of(_side_chroma(bed_section, "chroma_bed"), cache)
     if h["known"]:
@@ -250,9 +252,10 @@ def pair_harmony(vocal_section: Optional[dict], bed_section: Optional[dict],
                            (bed_section or {}).get("bass_chroma"), shift, cache)
         if clash["clash"]:
             raw *= 1.0 - BASS_CLASH_PENALTY
-        fit = (1.0 - ORIGINAL_SHARE) * raw + ORIGINAL_SHARE * fit
+        fit = raw if notes is None else (1.0 - ORIGINAL_SHARE) * raw + ORIGINAL_SHARE * fit
     return {"harmonic_fit": fit, "raw_fit": fit, "shift": shift,
-            "confidence": float((placed or {}).get("original_confidence") or 0.0),
+            "confidence": (h["confidence"] if notes is None
+                           else float(placed.get("original_confidence") or 0.0)),
             "known": True, "bass_clash": clash["clash"], "advice": clash["advice"],
             "is_clash": fit < CLASH_THRESHOLD}
 

@@ -229,13 +229,16 @@ class Landings:
         return [bars[j] for j in sorted((j for j, x in enumerate(net) if x >= 0.0),
                                        key=lambda j: (-worth[j], j))]
 
-    def at(self, k: int) -> Optional[Dict]:
-        """{notes, level, shift, confidence} at landing k."""
+    def at(self, k: int, shift: Optional[int] = None) -> Optional[Dict]:
+        """{notes, level, shift, confidence} at landing k, moved by the best
+        transpose or by ``shift``."""
         if self.net[k] < 0.0:
             return None
         row = self._cost_net[k]
         s = int(row.argmax())
         peak, runner = float(row[s]), float(np.partition(row, 10)[10])
+        if shift is not None:
+            s = int(shift) % 12
         return {"notes": min(1.0, max(0.0, (float(self._x[k, s]) - NOTES_FLOOR) / NOTES_SPAN)),
                 "level": float(self._level[k]), "shift": s if s <= 6 else s - 12,
                 "confidence": max(0.0, 1.0 - runner / peak) if peak > 1e-9 else 0.0}

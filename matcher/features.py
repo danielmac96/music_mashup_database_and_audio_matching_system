@@ -36,16 +36,13 @@ log = logging.getLogger(__name__)
 
 # ── Pair feature vector ───────────────────────────────────────────────────────
 
-# Section labels a row can carry, as the model sees them: the common ones
-# one-hot, everything else (intro, outro, bridge, inst, unknown) as "other".
-_BED_LABELS = ("chorus", "verse", "drop", "breakdown", "build")
-_VOCAL_LABELS = ("chorus", "verse")
-
+# What a section is called is not here, one-hot or as score_label: names never
+# rank a pair, learned or not (readme §7).
 ROW_FEATURE_NAMES: list[str] = [
     "row_known",
     "rule_score",           # the rule's own total for the row (score_rule)
     "row_key_score",        # measured harmony once the sections are known
-    "score_section", "score_label", "score_duration", "score_voice",
+    "score_section", "score_duration", "score_voice",
     "score_phrase", "score_room_section", "score_coverage", "score_energy_match",
     "score_effort",
     "harmonic_confidence", "harmony_measured", "bass_clash",
@@ -53,13 +50,16 @@ ROW_FEATURE_NAMES: list[str] = [
     "score_slot", "slot_occupancy", "slot_phrase_match", "slot_register",
     "score_window",
     "dropin", "abs_bed_shift",
-    *(f"bed_label_{x}" for x in _BED_LABELS), "bed_label_other",
-    *(f"vocal_label_{x}" for x in _VOCAL_LABELS), "vocal_label_other",
+    # How the bed compares with the vocal's own original (matcher/original.py).
+    "original_measured", "score_original", "original_notes", "original_balance",
+    "original_level", "original_confidence",
 ]
 
 # A term the row does not carry (a section-less row, a pairing the timing gate
 # never placed) is unmeasured, not bad: the neutral value, never 0 (readme §5).
 _ROW_NEUTRAL = 0.5
+_ORIGINAL = ("score_original", "original_notes", "original_balance",
+             "original_level", "original_confidence")
 #
 # FEATURE_NAMES is the contract between train and serve. A model stores the
 # names it was trained on and model_scorer refuses to score on a mismatch, so
@@ -341,13 +341,13 @@ def row_terms(row: Optional[dict], ctx: Optional[dict] = None) -> dict:
     one definition the card and the SQL filter share (readme §7)."""
     out = {name: 0.0 for name in ROW_FEATURE_NAMES}
     if not row:
-        for name in ("rule_score", "row_key_score", "score_section", "score_label",
+        for name in ("rule_score", "row_key_score", "score_section",
                      "score_duration", "score_voice", "score_phrase",
                      "score_room_section", "score_coverage", "score_energy_match",
                      "score_timing", "score_slot", "slot_occupancy",
-                     "slot_phrase_match", "slot_register", "score_window"):
+                     "slot_phrase_match", "slot_register", "score_window",
+                     *_ORIGINAL):
             out[name] = _ROW_NEUTRAL
-        out["bed_label_other"] = out["vocal_label_other"] = 1.0
         return out
     from matcher.compat import dropin
     from matcher.recipe import bed_shift
@@ -360,26 +360,26 @@ def row_terms(row: Optional[dict], ctx: Optional[dict] = None) -> dict:
     out["row_known"] = 1.0
     out["rule_score"] = _num(rule if rule is not None else row.get("score_total"))
     out["row_key_score"] = val("score_key")
-    for name in ("score_section", "score_label", "score_duration", "score_voice",
+    for name in ("score_section", "score_duration", "score_voice",
                  "score_phrase", "score_room_section", "score_coverage",
                  "score_energy_match", "score_timing", "score_slot",
                  "slot_occupancy", "slot_phrase_match", "slot_register",
-                 "score_window"):
+                 "score_window", *_ORIGINAL):
         out[name] = val(name)
+    out["original_measured"] = 1.0 if row.get("score_original") is not None else 0.0
     out["score_effort"] = val("score_effort", 0.0)
     out["harmonic_confidence"] = val("harmonic_confidence", 0.0)
     out["harmony_measured"] = 1.0 if row.get("harmonic_shift") is not None else 0.0
     out["bass_clash"] = val("bass_clash", 0.0)
     out["timing_ok"] = 1.0 if row.get("timing_ok") == 1 else 0.0
     out["timing_err_max_s"] = val("timing_err_max_ms", 0.0) / 1000.0
-    shift = bed_shift(row, ctx.get("unsure_below"))
+    # Moved by hand in Studio (matcher/corrections.py), else the pair's own.
+    shift = row.get("chosen_shift")
+    if shift is None:
+        shift = bed_shift(row, ctx.get("unsure_below"))
     out["abs_bed_shift"] = float(abs(shift)) if shift is not None else _MAX_SHIFT
     is_dropin, _why = dropin({**row, "semitone_shift": shift}, ctx.get("dropin_floor"))
     out["dropin"] = 1.0 if is_dropin else 0.0
-    bed_label = (row.get("inst_section_label") or "").lower()
-    out[f"bed_label_{bed_label}" if bed_label in _BED_LABELS else "bed_label_other"] = 1.0
-    v_label = (row.get("vocal_section_label") or "").lower()
-    out[f"vocal_label_{v_label}" if v_label in _VOCAL_LABELS else "vocal_label_other"] = 1.0
     return out
 
 
