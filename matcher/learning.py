@@ -385,10 +385,19 @@ def training_set(db_path=None, cfg: Optional[Dict] = None) -> Dict:
 
     X, y, w, groups, src, key_of, rule = [], [], [], [], [], [], []
     n_by = {"strong": 0, "weak": 0, "corrected": 0, "doc": 0, "sampled": 0}
+    # Corrections whose heard version could not be priced: their verdict falls
+    # back to the stored row, which is the suggestion itself when the sections
+    # were kept, so that row is not also taught as the weaker bad example.
+    unpriced = set()
     for key, label, weight, kind in labelled:
         row = _row_for(key, by_pair)
         if kind == "strong" and key in fixed:
-            row = _heard(fixed[key], db) or row
+            heard = _heard(fixed[key], db)
+            if heard is None:
+                unpriced.add(key)
+            row = heard or row
+        if kind == "corrected" and key in unpriced:
+            continue
         if row is None and kind != "strong":
             continue              # only a verdict is worth learning without its row
         feats = ctx.features(key[0], key[1], row,

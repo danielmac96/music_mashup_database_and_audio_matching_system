@@ -165,7 +165,8 @@ def test_the_migration_adds_a_table_and_touches_nothing_else(tmp_path):
 
 def test_only_training_reads_the_settings():
     """They teach (matcher/corrections.py, readme §5.8); no rule score, order or
-    worker reads them, and their one reader never writes."""
+    worker reads them, and their one reader never writes. Studio's reopen
+    (`/as-rated`, §5.14) reads them through that same module."""
     readers = []
     for path in [*(ROOT / "matcher").glob("*.py"), *(ROOT / "api" / "workers").glob("*.py")]:
         text = path.read_text(encoding="utf-8")
@@ -176,6 +177,75 @@ def test_only_training_reads_the_settings():
     assert readers == ["corrections.py"]
     source = (ROOT / "matcher" / "corrections.py").read_text(encoding="utf-8")
     assert not [w for w in ("INSERT", "UPDATE", "DELETE", "commit(") if w in source]
+    routes = [p.name for p in (ROOT / "api" / "routes").glob("*.py")
+              if "matcher.corrections" in p.read_text(encoding="utf-8")
+              or "FROM studio_ratings" in p.read_text(encoding="utf-8")]
+    assert routes == ["mashups.py"]
+
+
+# ── opening a corrected pair the way it was rated (§5.14) ──
+
+def _as_rated(client, vs=0, bs=1):
+    q = {"vocal_song_id": 1, "inst_song_id": 2}
+    if vs is not None:
+        q.update(vocal_section=vs, inst_section=bs)
+    r = client.get("/api/mashups/as-rated", params=q)
+    assert r.status_code == 200
+    return r.json()["as_rated"]
+
+
+def _as_suggested():
+    mix = _mix(timing={"vocal_sec": 30.0, "bed_sec_suggested": 40.0, "bed_sec": 40.0,
+                       "shift_sec": 0.0, "shift_beats": 0.0})
+    mix["lanes"][1]["final"]["semitones"] = 0
+    return mix
+
+
+def test_a_corrected_pair_answers_with_the_settings_it_was_rated_at(app):
+    client, _ = app
+    assert _as_rated(client) is None                       # nothing rated yet
+    _rate(client, 4, mix=_mix())
+    got = _as_rated(client)
+    assert got["changed"] == ["key", "bar"] and got["rating"] == 4
+    assert (got["vocal_section"], got["inst_section"]) == (0, 1)
+    assert got["suggested_sections"] == {"vocal": 0, "bed": 1}
+    assert (got["vocal_semitones"], got["bed_semitones"]) == (0, 1)
+    assert (got["vocal_sec"], got["bed_sec"]) == (30.0, 42.0)
+    assert (got["vocal_start_sec"], got["vocal_end_sec"]) == (30.0, 60.0)
+    # The song pair with no sections named: its newest correction.
+    assert _as_rated(client, vs=None)["bed_sec"] == 42.0
+    # Another pairing of the same songs opens as suggested.
+    assert _as_rated(client, 3, 4) is None
+
+
+def test_a_pair_rated_as_suggested_opens_as_suggested(app):
+    client, _ = app
+    _rate(client, 5, mix=_as_suggested())
+    assert _as_rated(client) is None
+    # The newest star stands: rated as changed, then again as suggested.
+    _rate(client, 5, mix=_mix())
+    _rate(client, 5, mix=_as_suggested())
+    assert _as_rated(client) is None
+
+
+def test_another_section_opens_from_the_suggested_pairing_too(app):
+    client, _ = app
+    _rate(client, 5, vs=0, bs=2, mix=_mix())                # the bed slid to section 2
+    for opened in ((0, 1), (0, 2)):
+        got = _as_rated(client, *opened)
+        assert "section" in got["changed"] and got["inst_section"] == 2, opened
+
+
+def test_a_cleared_or_later_rating_opens_as_suggested(app):
+    client, _ = app
+    _rate(client, 5, mix=_mix())
+    _rate(client, 2)                                        # re-rated in the pair list
+    assert _as_rated(client) is None
+    _rate(client, 4, mix=_mix())
+    assert _as_rated(client)["rating"] == 4
+    client.request("DELETE", "/api/mashups/feedback", json={
+        "vocal_song_id": 1, "inst_song_id": 2, "vocal_section": 0, "inst_section": 1})
+    assert _as_rated(client) is None
 
 
 # ── the Studio side, run under Node ──
@@ -256,6 +326,53 @@ def test_a_mashup_built_by_hand_can_be_rated(tmp_path):
     assert pair == [11, 22] and none is None
     assert all(l["suggested"] is None for l in mix["lanes"])
     assert mix["timing"]["shift_sec"] is None and mix["timing"]["bed_sec"] == 60
+
+
+def test_a_rated_pair_is_laid_where_it_was_heard(tmp_path):
+    out = _node(tmp_path, """
+      const rated = { vocal_sec: 30, bed_sec: 42, vocal_semitones: 0, bed_semitones: 1.2,
+                      vocal_start_sec: 30, vocal_end_sec: 60 };
+      const v = { offsetSec: 20, rate: 1 }, b = { offsetSec: 0, rate: 1 };
+      const loop = { start: 10, end: 20 };
+      console.log(JSON.stringify([
+        M.asRatedPlacement(rated, v, b, loop, 200),
+        M.asRatedPlacement({ ...rated, vocal_sec: 2, bed_sec: 40 }, v, b, loop, 200),
+        M.asRatedPlacement({ ...rated, vocal_start_sec: 0, vocal_end_sec: 200 }, v, b, loop, 200),
+        M.asRatedPlacement({ ...rated, vocal_sec: null }, v, { offsetSec: 0, rate: 2 }, null, 200),
+        M.asRatedPlacement(null, v, b, loop),
+        [M.ratedChanges(["key"]), M.ratedChanges(["key", "bar"]),
+         M.ratedChanges(["key", "bar", "section"]), M.ratedChanges([])]]));""")
+    same, lead, whole, unplaced, none, words = out
+    # The bed second heard under vocal second 30 meets it again; keys rounded.
+    assert same["vocal"] == {"offsetSec": 20, "semitones": 0}
+    assert same["bed"] == {"offsetSec": 20 + 30 - 42, "semitones": 1}
+    assert same["loop"] == {"start": 50, "end": 80}
+    # Nothing hangs off the front of the timeline: both move, the loop too.
+    assert lead["bed"]["offsetSec"] == 0 and lead["vocal"]["offsetSec"] == 38
+    assert lead["loop"] == {"start": 68, "end": 98}
+    # A whole song heard was no loop: the suggestion's stays.
+    assert whole["loop"] == {"start": 10, "end": 20}
+    assert unplaced["bed"]["offsetSec"] == 0 and unplaced["loop"] == {"start": 50, "end": 80}
+    assert none is None
+    assert words == ["key", "key and bar", "key, bar and section", ""]
+
+
+def test_studio_opens_a_corrected_pair_as_rated_with_a_way_back():
+    api_js = (SRC / "api.js").read_text(encoding="utf-8")
+    assert "/api/mashups/as-rated?" in api_js
+    assert "api.getAsRated(vTrack.id, bTrack.id, seeded.vocal_section_idx" in STUDIO
+    assert "asRatedPlacement(rated, v, b, place.loop" in STUDIO
+    # One way back, the panel's own: the toast's button runs ↺ all to suggestion.
+    assert 'label: "Back to the suggestion", onClick: () => resetAllRef.current?.()' in STUDIO
+    assert "resetAllRef.current = resetAll;" in STUDIO
+    assert "asRated={asRatedNow}" in STUDIO
+    panel = (SRC / "components" / "StudioPanel.jsx").read_text(encoding="utf-8")
+    assert "as you rated it" in panel and "↺ all to suggestion" in panel
+    # A landing just chosen in the overlay is opened where it was chosen.
+    assert "seeded && !seed.landingMoved" in STUDIO
+    assert "landingMoved: Boolean(c.landing_moved)" in (SRC / "App.jsx").read_text(encoding="utf-8")
+    overlay = (SRC / "components" / "overlay" / "OverlayPanel.jsx").read_text(encoding="utf-8")
+    assert "landing_moved: offset !== (payload?.current ?? 0) || phrase !== 0" in overlay
 
 
 def test_studio_has_one_rating_control():

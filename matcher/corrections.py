@@ -15,7 +15,10 @@ left where they are stored.
 
 The heard version is priced by the overlay's own ``score_placement`` with the
 landing and the transpose forced, so a corrected example's features are the ones
-the scorer would have stored had it suggested exactly that."""
+the scorer would have stored had it suggested exactly that.
+
+``as_rated`` reads the same standing ratings for Studio, which opens a pair you
+corrected the way you last rated it."""
 from __future__ import annotations
 
 import logging
@@ -78,36 +81,88 @@ def read(row: dict) -> Optional[Correction]:
                       timing.get("bed_sec") if placed else None)
 
 
-def standing(conn) -> Dict[Key, Correction]:
-    """The correction behind each verdict that came from Studio: the newest
-    rating of a pairing there, unless it was taken back, its sections were
-    re-cut away, or the pairing has since been rated somewhere else."""
+def _standing_rows(conn, pair: Optional[Tuple[int, int]] = None):
+    """Every Studio rating whose verdict still stands, oldest first, as
+    (key, row, correction or None). `pair` keeps one song pair's."""
     import json
-    out: Dict[Key, Correction] = {}
+    where, args = "", ()
+    if pair is not None:
+        where, args = " AND s.vocal_song_id = ? AND s.inst_song_id = ?", tuple(pair)
     for r in conn.execute(
             """SELECT s.vocal_song_id, s.inst_song_id, s.vocal_section, s.inst_section,
-                      s.rating, s.mix_json
+                      s.rating, s.mix_json, s.id, s.created_at
                FROM studio_ratings s JOIN pair_feedback f
                  ON f.vocal_song_id = s.vocal_song_id AND f.inst_song_id = s.inst_song_id
                 AND f.vocal_section IS s.vocal_section AND f.inst_section IS s.inst_section
                WHERE s.cleared_at IS NULL AND s.sections_stale = 0
                  AND COALESCE(f.sections_stale, 0) = 0
                  AND s.vocal_section IS NOT NULL AND s.inst_section IS NOT NULL
-                 AND f.rating = s.rating AND f.created_at <= s.created_at
-               ORDER BY s.id"""):
+                 AND f.rating = s.rating AND f.created_at <= s.created_at"""
+            + where + " ORDER BY s.id", args):
         row = dict(zip(("vocal_song_id", "inst_song_id", "vocal_section",
                         "inst_section", "rating"), r[:5]))
+        row["id"], row["created_at"] = r[6], r[7]
         try:
             row["mix"] = json.loads(r[5])
             found = read(row)
         except (TypeError, ValueError, KeyError, AttributeError):
             log.warning("unreadable Studio rating skipped", exc_info=True)
             continue
-        key = tuple(r[:4])
+        yield tuple(r[:4]), row, found
+
+
+def standing(conn) -> Dict[Key, Correction]:
+    """The correction behind each verdict that came from Studio: the newest
+    rating of a pairing there, unless it was taken back, its sections were
+    re-cut away, or the pairing has since been rated somewhere else."""
+    out: Dict[Key, Correction] = {}
+    for key, _row, found in _standing_rows(conn):
         out.pop(key, None)          # the newest one stands, corrected or not
         if found is not None:
             out[key] = found
     return out
+
+
+def as_rated(conn, vocal_song_id: int, inst_song_id: int,
+             vocal_section: Optional[int] = None,
+             inst_section: Optional[int] = None) -> Optional[dict]:
+    """How you last set a pair up in Studio, for Studio to open it that way
+    again (readme §5.14): the newest standing correction of the song pair whose
+    heard or suggested pairing is the one being opened (any of the pair's, with
+    no sections given). None when the pair was never changed before a star, or
+    that star no longer stands. Says what was heard; never a score."""
+    newest: Dict[Key, Tuple[dict, Optional[Correction]]] = {}
+    for key, row, found in _standing_rows(conn, (vocal_song_id, inst_song_id)):
+        newest.pop(key, None)
+        newest[key] = (row, found)
+    opened = None
+    if vocal_section is not None and inst_section is not None:
+        opened = (vocal_song_id, inst_song_id, vocal_section, inst_section)
+    best = None
+    for row, c in newest.values():
+        if c is None or (opened is not None and opened not in (c.key, c.suggested)):
+            continue
+        if best is None or row["id"] > best[0]["id"]:
+            best = (row, c)
+    if best is None:
+        return None
+    row, c = best
+    mix = row["mix"]
+    lanes = {l.get("role"): l for l in reversed(mix.get("lanes") or [])}
+    vocal = lanes["vocal"].get("final") or {}
+    bed = lanes["bed"].get("final") or {}
+    timing = mix.get("timing") or {}
+    beats = timing.get("shift_beats")
+    changed = [name for name, yes in (
+        ("key", c.shift is not None),
+        ("bar", beats is not None and abs(beats) >= MOVED_BEATS),
+        ("section", c.suggested != c.key)) if yes]
+    return {"vocal_section": c.key[2], "inst_section": c.key[3],
+            "suggested_sections": {"vocal": c.suggested[2], "bed": c.suggested[3]},
+            "rating": c.rating, "rated_at": row["created_at"], "changed": changed,
+            "vocal_semitones": vocal.get("semitones"), "bed_semitones": bed.get("semitones"),
+            "vocal_sec": timing.get("vocal_sec"), "bed_sec": timing.get("bed_sec"),
+            "vocal_start_sec": vocal.get("start_sec"), "vocal_end_sec": vocal.get("end_sec")}
 
 
 def heard_row(c: Correction, db) -> Optional[dict]:

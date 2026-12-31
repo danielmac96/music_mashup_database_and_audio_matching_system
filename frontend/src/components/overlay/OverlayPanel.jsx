@@ -130,7 +130,11 @@ export function OverlayPanel({ track, role, player, ratings, onStudio }) {
     toast(`${n}★ — ${row.vocal_title} over ${row.inst_title}`);
   };
 
-  const studio = () => { if (row) onStudio?.(row); };
+  // Moved off the overlay's own landing: Studio opens it there, not the way
+  // you last rated the pair.
+  const studio = () => {
+    if (row) onStudio?.({ ...row, landing_moved: offset !== (payload?.current ?? 0) || phrase !== 0 });
+  };
 
   const flExport = async () => {
     if (!row) return;

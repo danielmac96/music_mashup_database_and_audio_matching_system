@@ -508,6 +508,14 @@ The star already set takes the rating back, unless the mix has changed since:
 then it saves the new settings. A mashup built by hand is rated the same way,
 once one song's vocal is looped over another's bed.
 
+**A pair you changed and then rated opens the way you rated it** — your key,
+landing bar and section — from the dock, Find a match, **Next pair** or the
+overlay (unless you moved its landing there first: then it opens where you put
+it). The message says so with **Back to the suggestion**, the panel's head reads
+*as you rated it* until you change something, and **↺ all to suggestion** goes
+back to the app's own. A pair rated as suggested, or whose Studio star was taken
+back or re-rated in the pair list since, opens as suggested.
+
 ### ⚙ Settings drawer
 
 Four parts. **↻ Score library** (with a Tight / Balanced / Wide match width and
@@ -1177,7 +1185,9 @@ what you do with it, retrains on its own, and never ranks worse than the rules.
   are those of **what was heard**: the overlay's `score_placement` with that
   landing and transpose forced. If it was loved, the **suggestion is a weaker
   example** beside it, a bad one at `weak_w_corrected` (0.30), unless you judged
-  that pairing yourself. The newest star on the pairing stands: one given later
+  that pairing yourself, or what was heard could not be priced (the verdict then
+  falls back to the stored row, which with the sections kept is the suggestion
+  itself). The newest star on the pairing stands: one given later
   in the pair list describes the pair as suggested again. Tempo, levels, EQ,
   fades and nudges under two beats are kept but not learned from.
 - **Features.** `matcher/features.pair_features` — one function for train and
@@ -1366,6 +1376,8 @@ Each shape below is pinned by a contract test.
   attribute catalogue (`GET /api/analysis/attributes`).
 - **Pair events** (`POST /api/events`, §5.13): always answers 200 with
   `{accepted, dropped}`.
+- **A corrected pair as rated** (`GET /api/mashups/as-rated`, §5.14):
+  `{as_rated}` — null, or the settings Studio reopens the pair with.
 - **Learning** (`api/routes/learning.py`, §5.8): `GET /api/learning` (labels,
   α, active model, last train, history); `POST /api/learning/retrain`,
   `/rollback`, `/activate/{id}`, `/deactivate` (jobs, kind `learn`). Every vocal row
@@ -1441,6 +1453,20 @@ read by `models.get_studio_ratings`):
 
 Taking a rating back stamps `cleared_at` on that pairing's rows; a re-cut moves
 their section indexes, or flags `sections_stale`, by the judgements' own rule.
+
+**Opening a corrected pair again** (`GET /api/mashups/as-rated?vocal_song_id=&
+inst_song_id=&vocal_section=&inst_section=`, `corrections.as_rated`): the newest
+standing correction of the song pair — the same ratings and the same "what
+changed" as training reads (§5.8) — whose heard or suggested pairing is the one
+being opened, or `as_rated: null`. It answers the two sections heard, the
+suggested ones, the star, `changed` (`key`, `bar`, `section`), both lanes' final
+semitones, the timing's `vocal_sec` / `bed_sec`, and the vocal's heard stretch.
+Studio lays the suggestion first, then (`studioMix.asRatedPlacement`) keeps the
+vocal where it was laid, moves the bed so `bed_sec` sounds under `vocal_sec`,
+sets the keys and loops the vocal stretch you heard (not a whole song: that was
+no loop) — unless a lane was moved before the answer came, or the overlay handed
+over a landing you chose (`landingMoved`). Levels, EQ and tempo open as
+suggested.
 
 ---
 
@@ -1608,7 +1634,8 @@ their section indexes, or flags `sections_stale`, by the judgements' own rule.
   and moved with it on a re-cut, never edited or deleted. Their names are
   stored, so add to `models.STUDIO_LANE_SETTINGS`, never rename one
   (`studioMix.js` is pinned to it), and `matcher/corrections.py` is their one reader in `matcher/`: it feeds
-  training only, never a rule score, and never writes.
+  training, and tells Studio how to reopen a corrected pair (`as_rated`, read
+  by one route); never a rule score, and it never writes.
 - **`origin_url` / `origin_duration_secs` are write-once** (only
   `set_song_origin` rewrites them); the substitute check reads
   `origin_duration_secs`, never `duration_secs`.
@@ -2370,8 +2397,9 @@ Score library after upgrading.
     **a part's first match** still builds a snapshot of every section.
 14. **Learning, what is left** (§5.8): the model only re-orders the rows the
     rule kept (a pair the rule's cap dropped cannot be lifted); exploration
-    has no measure yet of how much it teaches. A Studio correction teaches the
-    ranking; the same pair still opens with the app's own transpose and bar.
+    has no measure yet of how much it teaches. A corrected Studio rating
+    reopens as rated (§5.14), but the dock still lists and plays that pair at
+    the app's own transpose and bar.
 15. **Planted drop-ins, after the generator gave them their edge.** A planted
     bed's instrumental now sits at its vocal's loudness for its kind, with its
     bands clear of the vocal's (`synth_library._plant_match`), so it is the

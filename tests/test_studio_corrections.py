@@ -152,6 +152,18 @@ def test_a_loved_correction_is_the_example_and_the_suggestion_a_weaker_one(judge
     assert bad[3]["rule_score"] == row["score_rule"]
 
 
+def test_an_unpriced_correction_is_not_also_its_own_bad_example(judged, monkeypatch):
+    """When what was heard cannot be priced, the verdict falls back to the stored
+    row — the suggestion itself — so that row is not taught as bad as well."""
+    models, learning = judged
+    row = _stored(models)[0]
+    _rate(models, row, _as_mix(row, was=row["original_shift"], now=row["original_shift"] + 3))
+    monkeypatch.setattr(learning, "_heard", lambda c, db: None)
+    [good] = _examples(learning.training_set(models.DB_PATH))
+    assert good[:3] == ("strong", 1, 1.0)
+    assert good[3]["rule_score"] == row["score_rule"]
+
+
 def test_another_bar_is_priced_where_it_was_heard(judged):
     models, learning = judged
     from matcher.overlay import build

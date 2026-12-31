@@ -747,6 +747,23 @@ def list_feedback(verdict: str = "") -> dict:
     return {"count": len(rows), "feedback": rows}
 
 
+@router.get("/as-rated")
+def as_rated(vocal_song_id: int, inst_song_id: int,
+             vocal_section: Optional[int] = None,
+             inst_section: Optional[int] = None) -> dict:
+    """How the pair was set up when you last starred it in Studio after
+    changing it (another key, bar or section; matcher/corrections.py), so
+    Studio opens it that way again. `as_rated` is null when nothing was
+    changed before a star that still stands — the pair opens as suggested."""
+    from matcher.corrections import as_rated as read_as_rated
+    conn = get_conn()
+    try:
+        return {"as_rated": read_as_rated(conn, vocal_song_id, inst_song_id,
+                                          vocal_section, inst_section)}
+    finally:
+        conn.close()
+
+
 @router.get("/plan")
 def get_plan(vocal_id: int, inst_id: int,
              vocal_section: Optional[int] = None,
