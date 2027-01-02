@@ -429,6 +429,27 @@ def test_the_song_cache_changes_no_feature(scored):
 
 # ── the frontend ─────────────────────────────────────────────────────────────
 
+def test_genre_and_year_reach_the_model_from_the_database(scored):
+    """They were read off a row that never carried them, so every pair's two
+    surprise terms were the neutral 0.5 and no taste in them could be learned."""
+    m, _match, learning, _r = scored
+    conn = m.get_conn()
+    v, b = conn.execute("SELECT vocal_song_id, inst_song_id FROM mashup_candidates "
+                        "WHERE combo_type='vocal_over_instrumental' LIMIT 1").fetchone()
+    conn.execute("UPDATE songs SET genre='Indie Rock', release_year=2003 WHERE id=?", (v,))
+    conn.execute("UPDATE songs SET genre='House', release_year=2013 WHERE id=?", (b,))
+    conn.commit()
+    conn.close()
+    f = learning.FeatureContext(m.DB_PATH, song_ids=[v, b]).features(v, b, None)
+    assert (f["surprise_genre"], f["surprise_era"]) == (1.0, 0.5)
+    conn = m.get_conn()
+    conn.execute("UPDATE songs SET genre='Deep House', release_year=2013 WHERE id=?", (v,))
+    conn.commit()
+    conn.close()
+    f = learning.FeatureContext(m.DB_PATH, song_ids=[v, b]).features(v, b, None)
+    assert (f["surprise_genre"], f["surprise_era"]) == (0.5, 0.0)
+
+
 def _src(*parts):
     return (ROOT / "frontend" / "src").joinpath(*parts).read_text(encoding="utf-8")
 

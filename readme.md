@@ -1198,7 +1198,8 @@ what you do with it, retrains on its own, and never ranks worse than the rules.
   (`score_rule`), measured harmony, the section terms, effort, timing, the slot
   and its parts, the phrase window, the Drop-in verdict (`compat.dropin`, with
   `recipe.bed_shift`) and the original match with its parts
-  (`ROW_FEATURE_NAMES`, at the end). What a section is called is not a feature. A verdict whose pairing a re-score dropped trains with
+  (`ROW_FEATURE_NAMES`, at the end). Genre and release year are read as
+  distances (unknown = 0.5), from `songs` through `get_all_features`. What a section is called is not a feature. A verdict whose pairing a re-score dropped trains with
   `row_known = 0` and neutral row terms; a weak label without its row is left
   out. The song-level half is memoised per song pair (`song_cache`).
 - **The model.** sklearn's `HistGradientBoostingClassifier` with sample weights
