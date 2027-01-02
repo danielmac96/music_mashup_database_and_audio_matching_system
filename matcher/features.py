@@ -16,6 +16,7 @@ stays heuristic (see matcher.match.score_all_pairs).
 from __future__ import annotations
 
 import logging
+from math import isfinite
 from typing import Optional
 
 import numpy as np
@@ -149,6 +150,8 @@ FEATURE_NAMES: list[str] = [
 
 def _num(val, default: float = 0.0) -> float:
     """Coerce a possibly-None/non-numeric feature to a finite float."""
+    if type(val) is float:
+        return val if isfinite(val) else default
     try:
         f = float(val)
     except (TypeError, ValueError):
@@ -299,7 +302,7 @@ def _era_distance(a, b) -> float:
     return float(min(abs(ya - yb) / _ERA_SATURATION_YEARS, 1.0))
 
 
-def _collision_terms(top: dict, bed: dict) -> dict:
+def _collision_terms(top: dict, bed: dict, known: Optional[float] = None) -> dict:
     """How much the two sides fight for the same frequency space.
 
     Beyond the single collision_score, the overlap is reported in three coarse
@@ -310,7 +313,8 @@ def _collision_terms(top: dict, bed: dict) -> dict:
     from analysis.quality import N_BANDS
     a, b = top.get("band_energy") or [], bed.get("band_energy") or []
     out = {
-        "collision_score": collision_score(a or None, b or None),
+        "collision_score": (collision_score(a or None, b or None) if known is None
+                            else known),
         "bed_residual_vocal": _num(bed.get("residual_vocal_ratio")),
         "band_overlap_low": 0.0,
         "band_overlap_mid": 0.0,
@@ -437,7 +441,7 @@ def _song_terms(top: dict, bed: dict, stats: LibraryStats) -> dict:
     # score_effort, which include it.
     effort.pop("downbeat_cost", None)
     feats.update(effort)
-    feats.update(_collision_terms(top, bed))
+    feats.update(_collision_terms(top, bed, scores.get("collision_score")))
     feats.update(surprise_terms(top, bed, scores))
     return feats
 

@@ -109,8 +109,14 @@ def model_score_batch(feats_list: list, bundle: dict) -> list:
     names = bundle["feature_names"]
     if not feats_list:
         return []
-    X = np.asarray([[_coerce(f.get(n)) for n in names] for f in feats_list],
-                   dtype=np.float64)
+    # _coerce for the whole matrix at once: a missing value reads NaN, and
+    # anything that is not finite is 0.
+    try:
+        X = np.array([[f.get(n) for n in names] for f in feats_list], dtype=np.float64)
+        X[~np.isfinite(X)] = 0.0
+    except (TypeError, ValueError):
+        X = np.asarray([[_coerce(f.get(n)) for n in names] for f in feats_list],
+                       dtype=np.float64)
     proba = bundle["estimator"].predict_proba(X)[:, 1]
     return np.clip(proba, 0.0, 1.0).tolist()
 
