@@ -825,6 +825,13 @@ which also makes it the fallback when allin1 fails:
    `models.relabel_sections` re-runs the labeller over stored values, so a
    labeller change reaches a library without re-analysis.
 
+**Bar lines keep the beats' exact times.** A frame index says which 46 ms
+frames a beat owns; a section's edges, beats and bar lines are the beats
+themselves (structure v6). Cuts stored before that were rounded to the frame and
+about half of allin1's lost their first bar line; Score library puts them back
+once from the stored beats (`alignment.repair_bar_lines`), with no audio read
+and every judgement kept on its section.
+
 **Per-section measurements** (both cuts): own BPM (`bpm_source`), grid
 confidence, energy and its trend, bar count, phrase length, `section_class`
 (`vocal / instrumental / mixed / unknown`), per-stem chroma (`chroma_vocal`,
@@ -974,9 +981,12 @@ the vocal's own instrumental), the high-pass — and what to watch for.
 come from the same analyser. The stored track BPM is a line fitted through the
 beats (`analyze.fitted_bpm`), never the raw estimator output, so `features.bpm`
 and `feature_arrays.beat_times` describe one tempo; and once allin1 has tracked
-a track's downbeats its BPM becomes the scoring tempo
+a track's downbeats the tempo of **its beats** becomes the scoring tempo
 (`match._full_by_song`), because the pairing is placed and timed on those
-downbeats. The refinement is taken only inside the estimate's own octave
+downbeats. It is a line through them (`alignment.allin1_bpm_by_song`), not the
+`bpm` allin1 reports: that is a whole number voted from 10 ms beat gaps, often
+one off, and a bed stretched by it drifts past the timing gate within eight
+bars. The refinement is taken only inside the estimate's own octave
 (±6 %), so a half/double-time disagreement — or a BPM corrected by hand — is
 kept rather than re-folded, and `bpm_confidence` stays Essentia's (allin1's
 `conf_mean` is a downbeat activation, not comparable with the grid confidence
@@ -1546,7 +1556,7 @@ suggested.
   `crate_items` · `embeddings` · `analysis_runs` ·
   `app_prefs` (keys: `soundcloud_profile`, `soundcloud_saved_profiles`,
   `attribute_visibility`, `last_score`, `harmony_unsure_below`,
-  `dropin_floor`, `learning_state`, `library_view`, `filter_presets`).
+  `dropin_floor`, `learning_state`, `bar_lines_exact`, `library_view`, `filter_presets`).
 
 ---
 
@@ -1589,6 +1599,9 @@ suggested.
   group version and its `params()` are unchanged, so an edit without a bump is
   never seen by an analysed library. A config value a group reads belongs in its
   `params()`. A "could not measure" result is never stored.
+- **Frames choose what is measured, never when.** A bar line, a beat or a
+  section edge is stored as the beat's own time; a frame's is 23 ms off at
+  worst and the timing gate is 25 (`tests/test_bar_lines.py`).
 - **One frame grid.** `timeseries.STEP_SECS` is 2048/44100 — simultaneously
   `TonalExtractor`'s hop and twice the spectral loop's. Change either and the
   matrices misalign silently. `timeseries.write` refuses mismatched frame counts
@@ -1817,7 +1830,8 @@ suggested.
   the grid stored beside it; a raw estimator value would put its own error into
   the drift the 25 ms timing gate measures over a 60 s overlap. The full-mix map
   `_with_full_bpm` reads has ONE builder, `match._full_by_song`, which also
-  swaps in allin1's BPM where it cut the track — the library run,
+  swaps in the tempo of allin1's beats where it cut the track (never its
+  reported, whole-number `bpm`) — the library run,
   `score_pair` and Segments all call it, or two of them would
   conform on different tempi. It moves the BPM only, and a disagreement over
   ±6 % is left alone.
@@ -2028,7 +2042,10 @@ no audio — deterministic by seed, in its own folder (it prints the three
 and a share has a wandering tempo, and it plants **drop-in pairs** (bed in the
 vocal's key or one Camelot step away, within 2 % of its tempo, with a chorus
 it originally sang over, the same length, phrases on the same bars), listed in
-`synth_manifest.json` so a ranking change can be measured against them.
+`synth_manifest.json` so a ranking change can be measured against them. Its
+allin1 tracks answer as allin1 does: times on 10 ms frames and a whole-number
+BPM (libraries built before 2027-01-02 held an exact one, which hid what the
+rounding did).
 
 `bench_scale.py` builds one per size in a child process bound to its own paths
 and reports per-track scoring, the full Score library (wall time, peak memory
@@ -2266,6 +2283,23 @@ passes and is placed, so the next Score library can store a different bed
 section for a vocal section, and rows that were not stored at all. Re-run
 Score library after upgrading.
 
+**Exact tempo and bar lines** (§5.5, §5.7; 2027-01-02, a 4-core VM; two
+synthetic libraries of 120 tracks with 8 planted drop-ins each, tempo and
+sections rounded as the real tools round them):
+
+| Seed 21 · seed 33 | Before | After |
+|---|---|---|
+| Song pairs with a pairing that passes the timing gate | 1,936 · 2,330 | 5,457 · 5,624 |
+| Planted drop-ins in their vocal's top five | 2 · 2 of 8 | 8 · 8 of 8 |
+| Planted drop-ins not listed at all | 5 · 6 of 8 | 0 · 0 |
+| allin1 sections missing their first bar line | 48 · 47 % | 0 |
+| Score library (more pairs to keep) | 15 · 17 s | 20 · 23 s |
+
+Putting the stored bar lines back took 1.7 s for 120 tracks, once. Run Score
+library after upgrading. Not measured on real records: how many of a real
+library's pairs were lost depends on its tempos (two songs at the same tempo
+were rounded alike and still paired).
+
 **Equal sections** (§5.7, §7; 2026-12-30, the same VM; two 300-track
 synthetic libraries, Score library before and after). Section names, the
 reward for a bed that used to be sung, the charge for a bed longer than the
@@ -2344,16 +2378,11 @@ Score library after upgrading.
    `docker compose exec app python scripts/timing_gate_share.py --pairs 3000`.
    Check vocal phrase starts against ≥ 10 hand-marked tracks (target 90 %
    within a beat, pickups within 50 ms): mark them in a CSV
-   (`song_id,onset_sec,pickup_ms`) and add `--marks /data/marks.csv`. **Measure it on a
-   re-analysed library.** Until the one-grid rule (§5.7) shipped, the conform
-   ratio came from the raw estimator BPM while the bar lines came from allin1,
-   so two estimates' disagreement was being charged to the gate: a 0.1 % ratio
-   error is 60 ms of drift over a 60 s overlap. `essentia.rhythm` is now at v2,
-   so each track picks the fitted BPM up on its next analysis and re-cuts its
-   sections (the structure key reads the grid's BPM) — Settings → **Bulk
-   reprocess → re-analyse**. A library scored before that is still on the old
-   arithmetic, and loosening the tolerance against it would be fitting the gate
-   to a bug.
+   (`song_id,onset_sec,pickup_ms`) and add `--marks /data/marks.csv`. **Run Score
+   library once after upgrading first**: until 2027-01-02 a rounded tempo and
+   rounded bar lines were charged to the gate (§8, *Exact tempo and bar
+   lines*), and loosening the tolerance against those pairs would be fitting
+   the gate to a bug. No re-analysis is needed for it.
 4. **Judge pairs.** The first model trains at 10 verdicts (3+ each side) and
    earns about half of each score at 40 (`learn_k`); the term
    report needs 10 loved and 10 rejected. Nothing about

@@ -115,27 +115,70 @@ def _song_with_bpm(models, title: str, bpm: float) -> int:
     return song
 
 
-def _store_allin1_bpm(song: int, bpm: float) -> None:
+def _store_allin1_bpm(song: int, bpm: float) -> float:
+    """Store what allin1 answers for a song at ``bpm``: beats on its 10 ms
+    frames, and the whole-number BPM it votes from them, which is returned."""
     from database import alignment
+    from scripts.synth_library import allin1_reported_bpm
+    beats = [round(0.31 + i * 60.0 / bpm, 2) for i in range(400)]
+    reported = allin1_reported_bpm(beats)
     alignment.store_allin1(song, alignment.PIPELINE, {
-        "bpm": bpm, "beats": [0.0, 0.5], "downbeats": [0.0], "segments": [],
-        "beat_positions": [1, 2],
+        "bpm": reported, "beats": beats, "downbeats": beats[::4], "segments": [],
+        "beat_positions": [1, 2, 3, 4] * 100,
     })
+    return reported
 
 
 def test_allin1s_tempo_replaces_the_essentia_estimate(env):
     from matcher.match import _full_by_song
     models = env
     song = _song_with_bpm(models, "refined", 124.00)
-    _store_allin1_bpm(song, 123.87)
+    assert _store_allin1_bpm(song, 123.87) in (124.0, 125.0)
 
     rows = models.get_all_features(stem_type="full",
                                    columns=models.FEATURES_SCORING_COLUMNS)
     out = _full_by_song(rows, db_path=models.DB_PATH)
-    assert out[song]["bpm"] == pytest.approx(123.87)
+    assert out[song]["bpm"] == pytest.approx(123.87, abs=0.011)
     # Only the tempo moves: effort_grid ranks bpm_confidence across the
     # library, and allin1's conf_mean is not on Essentia's scale.
     assert out[song]["bpm_confidence"] == pytest.approx(0.8)
+
+
+@pytest.mark.parametrize("bpm", [110.0, 127.6, 124.0, 98.4])
+def test_allin1s_whole_number_bpm_never_reaches_the_scorer(env, bpm):
+    """allin1 reports a whole number, often the wrong one. Scored on it, two
+    songs on perfect grids drift past the 25 ms gate within a section."""
+    from matcher.match import _full_by_song
+    from matcher.phrase_align import place
+    models = env
+    a, b = _song_with_bpm(models, "a", bpm), _song_with_bpm(models, "b", 120.0)
+    for song, true in ((a, bpm), (b, 120.0)):
+        reported = _store_allin1_bpm(song, true)
+        assert reported == int(reported)
+    out = _full_by_song(models.get_all_features(
+        stem_type="full", columns=models.FEATURES_SCORING_COLUMNS), db_path=models.DB_PATH)
+    assert out[a]["bpm"] == pytest.approx(bpm, abs=0.011)
+
+    def section(true):
+        bar = 240.0 / true
+        return {"start_sec": 10.0, "end_sec": 10.0 + 16 * bar,
+                "downbeats": [10.0 + i * bar for i in range(16)]}
+    placed = place(section(bpm), section(120.0), out[a]["bpm"] / out[b]["bpm"])
+    assert placed["timing_ok"] == 1 and placed["timing_err_max_ms"] < 8
+
+
+def test_beats_that_fit_no_line_keep_the_essentia_tempo(env):
+    from database import alignment
+    from matcher.match import _full_by_song
+    models = env
+    song = _song_with_bpm(models, "sparse", 120.0)
+    beats = [0.3, 0.8, 1.9, 2.2, 3.1, 3.3]          # nothing to fit a line to
+    alignment.store_allin1(song, alignment.PIPELINE, {
+        "bpm": 118, "beats": beats, "downbeats": beats[::4], "segments": [],
+        "beat_positions": [1, 2, 3, 4, 1, 2]})
+    rows = models.get_all_features(stem_type="full",
+                                   columns=models.FEATURES_SCORING_COLUMNS)
+    assert _full_by_song(rows, db_path=models.DB_PATH)[song]["bpm"] == pytest.approx(120.0)
 
 
 def test_a_tempo_octave_disagreement_is_not_silently_refolded(env):

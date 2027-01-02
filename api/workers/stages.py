@@ -1205,7 +1205,10 @@ def _allin1_sections(song_id: int, pipeline: str, stem_paths: dict, full: Path,
     if frames_key:
         hashes["frames"] = frames_key
     key = _combo_key(hashes, required=("full", "allin1"))
-    grid = {"beat_times": summary["beats"], "bpm": summary.get("bpm"),
+    from analysis.analyze import bpm_from_beats
+    grid = {"beat_times": summary["beats"],
+            # Its own `bpm` is a whole number (alignment.allin1_bpm_by_song).
+            "bpm": bpm_from_beats(summary["beats"]) or summary.get("bpm"),
             "beat_phase": None, "downbeats": summary["downbeats"]}
     timings: dict = {}
     with _timed("structure", song_id, analyzer="allin1") as tinfo:

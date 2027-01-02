@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from functools import lru_cache
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
@@ -179,22 +180,38 @@ def allin1_for_songs(song_ids: Iterable[int], db_path: Optional[Path] = None
     return out
 
 
+@lru_cache(maxsize=20_000)
+def _bpm_of_beats(beats: bytes) -> Optional[float]:
+    """The tempo of one stored beat list. Kept per list: a fit is about a
+    millisecond, and a per-track score asks for the whole library's."""
+    from analysis.analyze import bpm_from_beats
+    from database import arrays
+    return bpm_from_beats(arrays.unpack(beats))
+
+
 def allin1_bpm_by_song(song_ids: Optional[Iterable[int]] = None,
                        db_path: Optional[Path] = None) -> Dict[int, float]:
-    """{song_id: allin1's BPM} for the songs allin1 has analysed, at each
-    song's LIVE pipeline, in one query.
+    """{song_id: the tempo of allin1's beats} for the songs allin1 has
+    analysed, at each song's LIVE pipeline, in one query.
+
+    **Not its stored `bpm`.** allin1 rounds every 10 ms beat gap to a whole BPM
+    and reports the commonest, so 110 can read 109 and 127.6 reads 128, while
+    its beats are right: a bed stretched by that number drifts past the 25 ms
+    timing gate inside eight bars. The tempo is a line through the beats
+    (analyze.bpm_from_beats), as Essentia's is. A song whose beats fit no one
+    line is left out, and keeps its Essentia tempo.
 
     The scorer's tempo refinement (matcher.match._full_by_song). One query
     rather than allin1_for_songs' one-per-song, because this runs once per
-    scoring run over the whole library. Only the BPM: allin1's conf_mean is a
+    scoring run over the whole library. Only the tempo: allin1's conf_mean is a
     downbeat activation and is NOT comparable with Essentia's grid confidence
     (steadiness x salience), which the library-ranked effort_grid term reads.
     """
     conn = _conn(db_path)
     try:
-        sql = ("SELECT a.song_id AS song_id, a.bpm AS bpm "
+        sql = ("SELECT a.song_id AS song_id, a.beats AS beats "
                "FROM allin1_analysis a JOIN songs s ON s.id = a.song_id "
-               "WHERE a.bpm IS NOT NULL AND a.bpm > 0 "
+               "WHERE a.beats IS NOT NULL "
                "AND a.pipeline = COALESCE(s.separation_pipeline, ?)")
         args: list = [PIPELINE]
         ids = None if song_ids is None else sorted({int(x) for x in song_ids})
@@ -203,10 +220,15 @@ def allin1_bpm_by_song(song_ids: Optional[Iterable[int]] = None,
                 return {}
             sql += f" AND a.song_id IN ({','.join('?' * len(ids))})"
             args += ids
-        return {int(r["song_id"]): float(r["bpm"])
-                for r in conn.execute(sql, args).fetchall()}
+        rows = conn.execute(sql, args).fetchall()
     finally:
         conn.close()
+    out: Dict[int, float] = {}
+    for r in rows:
+        bpm = _bpm_of_beats(bytes(r["beats"]))
+        if bpm:
+            out[int(r["song_id"])] = bpm
+    return out
 
 
 def allin1_downbeat_conf_by_song(song_ids: Optional[Iterable[int]] = None,
@@ -403,6 +425,63 @@ def allin1_sections_for_songs(song_ids, db_path: Optional[Path] = None
     finally:
         conn.close()
     return out
+
+
+# Set once every stored cut is on its exact beats (repair_bar_lines).
+BAR_LINES_PREF = "bar_lines_exact"
+
+
+def repair_bar_lines(db_path: Optional[Path] = None) -> int:
+    """Put every stored section back on the exact beats it was cut on
+    (structure.exact_bar_lines), once per library. Returns the songs changed.
+
+    Cuts made before structure v6 rounded bar lines to 46 ms and lost some
+    first ones. The exact beats are stored, so this reads the database only:
+    no audio, no frames, no re-analysis. It writes through replace_sections /
+    replace_allin1_sections, so each judgement is carried to the section that
+    holds its music, as on any re-cut — here always the section it named.
+    Score library runs it first (api/workers/match_worker.py)."""
+    from analysis.structure import exact_bar_lines
+    from database import arrays
+    m = _models()
+    db = Path(db_path) if db_path is not None else m.DB_PATH
+    if m.get_pref(BAR_LINES_PREF, db_path=db):
+        return 0
+    conn = _conn(db)
+    try:
+        cuts = [(int(r[0]), r[1]) for r in conn.execute(
+            "SELECT DISTINCT song_id, pipeline FROM sections_allin1")]
+        cuts += [(int(r[0]), None) for r in conn.execute(
+            "SELECT DISTINCT song_id FROM sections")]
+    finally:
+        conn.close()
+    changed = set()
+    for song_id, pipeline in cuts:
+        conn = _conn(db)
+        try:
+            if pipeline is not None:
+                row = conn.execute("SELECT beats, downbeats FROM allin1_analysis "
+                                   "WHERE song_id=? AND pipeline=?",
+                                   (song_id, pipeline)).fetchone()
+                beats = arrays.unpack(row["beats"]) if row else []
+                downbeats = arrays.unpack(row["downbeats"]) if row else None
+            else:
+                beats = arrays.get(conn, song_id, "full", "beat_times")
+                downbeats = None
+        finally:
+            conn.close()
+        sections = (get_allin1_sections(song_id, pipeline, db_path=db) if pipeline
+                    else m.get_sections(song_id, db_path=db, engine="essentia"))
+        fixed = exact_bar_lines(sections, beats, downbeats)
+        if fixed is None:
+            continue
+        if pipeline is not None:
+            replace_allin1_sections(song_id, pipeline, fixed, db_path=db)
+        else:
+            m.replace_sections(song_id, fixed, db_path=db)
+        changed.add(song_id)
+    m.set_pref(BAR_LINES_PREF, {"songs": len(changed)}, db_path=db)
+    return len(changed)
 
 
 # ── Vocal phrases ─────────────────────────────────────────────────────────────
