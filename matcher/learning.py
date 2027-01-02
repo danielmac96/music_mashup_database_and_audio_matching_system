@@ -894,26 +894,29 @@ def blend_rows(rows: List[dict], ctx_features: Callable[[dict], Optional[dict]],
 
 def blend_table(db_path=None, song_ids: Optional[Iterable[int]] = None,
                 pairs: Optional[Iterable[Tuple[int, int]]] = None,
-                progress=None, chunk: int = 20000) -> Dict:
+                progress=None, chunk: int = 20000, table: Optional[str] = None) -> Dict:
     """See _blend_table. Holds the scorer's lock (re-entrant: a scoring run
     calls this from inside it), so a model switch never re-blends a table a
     Score library is rewriting."""
     from matcher.match import _SCORE_LOCK
     with _SCORE_LOCK:
-        return _blend_table(db_path, song_ids, pairs, progress, chunk)
+        return _blend_table(db_path, song_ids, pairs, progress, chunk, table)
 
 
 def _blend_table(db_path=None, song_ids: Optional[Iterable[int]] = None,
                  pairs: Optional[Iterable[Tuple[int, int]]] = None,
-                 progress=None, chunk: int = 20000) -> Dict:
+                 progress=None, chunk: int = 20000, table: Optional[str] = None) -> Dict:
     """Write the active model's blend onto stored vocal-over-bed rows — all of
     them, or those touching `song_ids`, or those of `pairs`. With no model
     (or α = 0) a row that carries a blend is put back to its rule total;
     a row that never had one is not touched, so a library with no verdicts
-    is never rewritten."""
+    is never rewritten.
+
+    `table` is a Score library's staged rows, blended before they are listed."""
     from database import models
     from database.models import get_conn
     db = _db(db_path)
+    table = table or "mashup_candidates"
     blender = active_blender(db)
     where, args = ["combo_type='vocal_over_instrumental'", "score_rule IS NOT NULL"], []
     if song_ids is not None:
@@ -935,7 +938,7 @@ def _blend_table(db_path=None, song_ids: Optional[Iterable[int]] = None,
     try:
         if blender is None:
             cur = conn.execute(
-                f"UPDATE mashup_candidates SET score_total = score_rule, model_prob = NULL, "
+                f"UPDATE {table} SET score_total = score_rule, model_prob = NULL, "
                 f"model_version = NULL WHERE {' AND '.join(where)} "
                 f"AND (model_prob IS NOT NULL OR score_total <> score_rule)", args)
             conn.commit()
@@ -946,7 +949,7 @@ def _blend_table(db_path=None, song_ids: Optional[Iterable[int]] = None,
                     "secs": round(time.time() - t0, 2)}
         cols = _row_columns()
         rows = [dict(zip(cols, r)) for r in conn.execute(
-            f"SELECT {', '.join(cols)} FROM mashup_candidates "
+            f"SELECT {', '.join(cols)} FROM {table} "
             f"WHERE {' AND '.join(where)} "
             f"ORDER BY vocal_song_id, inst_song_id, id", args)]
     finally:
@@ -967,7 +970,7 @@ def _blend_table(db_path=None, song_ids: Optional[Iterable[int]] = None,
             progress(min(start + chunk, n), n)
     conn = get_conn(db)
     try:
-        conn.executemany("UPDATE mashup_candidates SET score_total=?, model_prob=?, "
+        conn.executemany(f"UPDATE {table} SET score_total=?, model_prob=?, "
                          "model_version=? WHERE id=?", updates)
         conn.commit()
     finally:
