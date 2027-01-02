@@ -476,12 +476,17 @@ def _write_track(conn: sqlite3.Connection, s: dict, audio: Path, stub: bool,
         [(sid, i, *section_values(x)) for i, x in enumerate(s["sections"])])
     grid = "allin1" if s["allin1"] else "essentia"
     if s["allin1"]:
+        # As the real allin1 answers: beats and bar lines on its 10 ms frames,
+        # and a whole-number BPM voted from the gaps between them. An exact BPM
+        # here hid what the rounded one did to every pair's timing.
+        beats, downbeats = (np.round(x.astype(float), 2).astype(np.float32)
+                            for x in (beats, downbeats))
         conn.executemany(
             f"INSERT INTO sections_allin1 (song_id, pipeline, section_index, "
             f"engine_label, downbeat_conf, {', '.join(section_cols)}) "
             f"VALUES (?,?,?,?,?,{ph})",
             [(sid, PIPELINE, ALLIN1_SECTION_BASE + i, x["engine_label"],
-              x["downbeat_conf"], *section_values(x))
+              x["downbeat_conf"], *section_values(_on_allin1_frames(x)))
              for i, x in enumerate(s["sections"])])
         conn.execute(
             """INSERT INTO allin1_analysis (song_id, pipeline, content_hash, model,
@@ -489,12 +494,14 @@ def _write_track(conn: sqlite3.Connection, s: dict, audio: Path, stub: bool,
                    beat_positions, segments_json, conf_mean, conf_min, ms)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (sid, PIPELINE, f"synth-{s['seed']}-{sid}", "harmonix-fold0", "1.1.0",
-             None, "pipeline", round(s["bpm"] * 1.0004, 2), beats.tobytes(),
+             None, "pipeline", allin1_reported_bpm(beats), beats.tobytes(),
              downbeats.tobytes(),
              np.tile(np.array([1, 2, 3, 4], dtype=np.int8), downbeats.size).tobytes(),
              json.dumps([[x["start_sec"], x["end_sec"], x["engine_label"]]
                          for x in s["sections"]]),
              0.7, 0.3, s["duration"] * _STAGE_MS_PER_SEC["allin1"]))
+    phrases = ([{**p, "downbeat_sec": round(p["downbeat_sec"], 2)} for p in s["phrases"]]
+               if s["allin1"] else s["phrases"])
     conn.executemany(
         """INSERT INTO vocal_phrases (song_id, pipeline, grid_source, phrase_index,
                onset_sec, downbeat_sec, pickup_sec, end_sec, bars, confidence,
@@ -502,13 +509,28 @@ def _write_track(conn: sqlite3.Connection, s: dict, audio: Path, stub: bool,
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
         [(sid, PIPELINE, grid, i, p["onset_sec"], p["downbeat_sec"], p["pickup_sec"],
           p["end_sec"], p["bars"], p["confidence"], f"synth-{sid}", 1)
-         for i, p in enumerate(s["phrases"])])
+         for i, p in enumerate(phrases)])
     conn.executemany(
         "INSERT INTO analysis_runs (song_id, stem_type, grp, tier, analyzer, ms, "
         "audio_secs, ok) VALUES (?,?,?,?,?,?,?,1)",
         [(sid, None, grp, None, "synth", s["duration"] * per_sec, s["duration"])
          for grp, per_sec in _STAGE_MS_PER_SEC.items()
          if grp != "allin1" or s["allin1"]])
+
+
+def allin1_reported_bpm(beats) -> float:
+    """The `bpm` allin1 1.1.0 (and its MLX port) returns for these beats: each
+    gap's tempo rounded to a whole number, the commonest one
+    (allin1/postprocessing/tempo.py)."""
+    votes = np.bincount(np.round(60.0 / np.diff(np.asarray(beats, dtype=float))).astype(int))
+    return float(np.argsort(votes)[::-1][0])
+
+
+def _on_allin1_frames(section: dict) -> dict:
+    r = lambda ts: [round(float(t), 2) for t in ts]  # noqa: E731
+    return {**section, "start_sec": round(section["start_sec"], 2),
+            "end_sec": round(section["end_sec"], 2),
+            "beat_times": r(section["beat_times"]), "downbeats": r(section["downbeats"])}
 
 
 def generate(out_dir, n_tracks: int, seed: int = 7, planted: Optional[int] = None,

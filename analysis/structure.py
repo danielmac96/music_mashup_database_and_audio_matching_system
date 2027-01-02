@@ -463,6 +463,56 @@ def _fixed_ranges(segments: list, beat_times) -> Optional[list]:
     return out
 
 
+# How far a stored edge or bar line may sit from the beat it was rounded off:
+# half a 46.44 ms frame, plus the 2-decimal rounding.
+GRID_REPAIR_SECS = 0.03
+
+
+def exact_bar_lines(sections: list, beat_times, downbeats=None) -> Optional[list]:
+    """``sections`` with their edges, beats and bar lines put back on the exact
+    beats they were cut on, or None when they already are.
+
+    Cuts stored before structure v6 carried the beats' frame times (46 ms wide)
+    and, for allin1's, lost a first bar line that fell before the rounded
+    start (and took the next section's in its place). The exact
+    beats are stored beside them, so the repair needs no audio: a time moves
+    only to a beat within ``GRID_REPAIR_SECS``, and nothing else changes — not
+    the number of sections, their order or any measurement. ``downbeats`` is
+    allin1's own list, from which each section's are picked again; without it
+    each stored bar line moves to its own beat."""
+    bt = np.unique(np.asarray(beat_times if beat_times is not None else [], dtype=float))
+    bt = bt[np.isfinite(bt)]
+    if len(bt) < 2 or not sections:
+        return None
+    dbs = np.asarray(downbeats if downbeats is not None else [], dtype=float)
+
+    def snap(t):
+        near = float(bt[np.argmin(np.abs(bt - float(t)))])
+        return round(near, 4) if abs(near - float(t)) <= GRID_REPAIR_SECS else float(t)
+
+    out, moved = [], False
+    for sec in sections:
+        new = dict(sec, start_sec=snap(sec["start_sec"]), end_sec=snap(sec["end_sec"]))
+        if sec.get("beat_times"):
+            new["beat_times"] = [snap(t) for t in sec["beat_times"]]
+        if sec.get("downbeats"):
+            if len(dbs):
+                # As the cut picks them: from its first beat up to its last.
+                lines = [round(float(t), 4) for t in dbs if new["start_sec"] - 1e-3
+                         <= t < min(new["end_sec"], float(bt[-1])) - 1e-3]
+                lines = lines or sec["downbeats"]
+                new["bar_count"] = float(len(lines))
+            else:
+                lines = [snap(t) for t in sec["downbeats"]]
+            new["downbeats"] = lines
+        moved = moved or any(
+            np.shape(new.get(k)) != np.shape(sec.get(k))
+            or np.any(np.abs(np.subtract(new[k], sec[k])) > 1e-3)
+            for k in ("start_sec", "end_sec", "beat_times", "downbeats") if sec.get(k))
+        out.append(new)
+    return out if moved else None
+
+
 def allin1_label(engine_label: str, energy: Optional[float],
                  vocal_presence: Optional[float], median_energy: float) -> str:
     if engine_label in _ALLIN1_FIXED:
@@ -619,14 +669,19 @@ def detect_sections(full_path: Path, vocals_path: Optional[Path] = None,
         # Seconds → this clock's frame indices; beats past the end are dropped.
         bt = np.asarray(grid["beat_times"], dtype=float)
         if use_stored:
+            # The frame index picks which frames a beat owns; the beat's own time
+            # is kept beside it, because a frame is 46 ms wide and the timing
+            # gate judges bar lines to 25 (matcher/phrase_align.py).
             beats = np.asarray(np.round(bt / step), dtype=int)
-            beats = beats[(beats >= 0) & (beats < n_frames_total)]
+            inside = (beats >= 0) & (beats < n_frames_total)
+            beats, exact_times = beats[inside], bt[inside]
             # sync_by_time de-duplicates its boundaries (as librosa.util.sync
             # does), so two beats landing on one frame would leave beat_times
             # one longer than the matrices have columns — and every section
             # after it reading the wrong span. Ascending and unique already in
             # the normal case, so this changes nothing there.
-            beats = np.unique(beats)
+            beats, first = np.unique(beats, return_index=True)
+            exact_times = exact_times[first]
         else:
             n_frames = 1 + len(y) // HOP_LENGTH
             beats = librosa.time_to_frames(bt, sr=sr, hop_length=HOP_LENGTH)
@@ -653,7 +708,7 @@ def detect_sections(full_path: Path, vocals_path: Optional[Path] = None,
         _phase(None)
         log.warning("  Too few beats detected — skipping structure analysis.")
         return []
-    beat_times = (beats * step if use_stored
+    beat_times = (exact_times if use_stored
                   else librosa.frames_to_time(beats, sr=sr, hop_length=HOP_LENGTH))
 
     _phase("features", "Computing beat-synchronous features…")
@@ -920,8 +975,10 @@ def detect_sections(full_path: Path, vocals_path: Optional[Path] = None,
             end_t - start_t)
 
         seg = {
-            "start_sec": round(start_t, 2),
-            "end_sec": round(end_t, 2),
+            # As fine as the downbeats below: a start rounded past its own
+            # first bar line would leave that bar out of the section.
+            "start_sec": round(start_t, 4),
+            "end_sec": round(end_t, 4),
             "energy": round(energy, 4),
             "vocal_presence": round(vp, 4) if vp is not None else None,
             "phrase_aligned": phrase_aligned,

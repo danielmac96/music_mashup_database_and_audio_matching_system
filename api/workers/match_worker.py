@@ -28,6 +28,15 @@ def run(job_id: str, bpm_max_diff: Optional[float] = None,
     except Exception:  # noqa: BLE001 — stale labels are not worth failing a run
         log.exception("relabel_sections failed")
     try:
+        # Bar lines stored before structure v6 were rounded to 46 ms; put them
+        # back on their exact beats before the run that times pairs on them.
+        from database.alignment import repair_bar_lines
+        repaired = repair_bar_lines()
+        if repaired:
+            log.info("put the bar lines of %d tracks back on their exact beats", repaired)
+    except Exception:  # noqa: BLE001 — scoring on the old bar lines still works
+        log.exception("repair_bar_lines failed")
+    try:
         results = score_all_pairs(bpm_max_diff=bpm_max_diff,
                                   key_min_score=key_min_score, scorer=scorer,
                                   progress=on_progress)

@@ -149,7 +149,9 @@ _GROUPS = (
     # v5: chroma and MFCC come from Essentia's own per-frame output
     # (analysis/timeseries.py) instead of a second librosa CQT/STFT pass, and
     # the bass chroma is the bass stem's rather than a band-passed mix.
-    FeatureGroup("librosa.structure", 5, "librosa", 1, _structure_params,
+    # v6: bar lines, beats and edges keep the beats' exact times; they were the
+    # stored frames' (46 ms wide) and the edges were rounded to 10 ms.
+    FeatureGroup("librosa.structure", 6, "librosa", 1, _structure_params,
                  "sections: boundaries, labels, per-section measurements "
                  "(mix + vocal/instrumental/bass stems)"),
     # ── Essentia (analysis/essentia_groups.py) ────────────────────────────────
@@ -200,7 +202,8 @@ _GROUPS = (
                  "the audio (analysis/timeseries.py)"),
     # v3: section BPM fitted through the beats.
     # v5: see librosa.structure v5 — the frames are Essentia's now.
-    FeatureGroup("essentia.structure", 5, "essentia", 1, _structure_params,
+    # v6: see librosa.structure v6.
+    FeatureGroup("essentia.structure", 6, "essentia", 1, _structure_params,
                  "sections on the Essentia beat grid, cut from the stored "
                  "per-frame chroma and MFCC (analysis/timeseries.py)"),
     # ── allin1 (analysis/allin1_runner.py, readme §5.5) ───────────────────────
@@ -214,7 +217,9 @@ _GROUPS = (
                  "BPM, labelled segments, activation and embedding summaries"),
     # v2: see librosa.structure v5 — it is the same detect_sections, so the
     # frames are Essentia's here too.
-    FeatureGroup("allin1.structure", 2, "allin1", 2,
+    # v3: see librosa.structure v6; and its fallback section BPM is the line
+    # through allin1's beats, not its whole-number BPM.
+    FeatureGroup("allin1.structure", 3, "allin1", 2,
                  lambda: {**_structure_params(), **_allin1_params()},
                  "sections on allin1's segments and downbeats, measured by the "
                  "same per-section code as the Essentia cut"),

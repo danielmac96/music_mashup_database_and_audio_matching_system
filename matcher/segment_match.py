@@ -78,7 +78,8 @@ def _fingerprint(db, engine: Optional[str] = None) -> tuple:
                          FROM sections_allin1),
                       (SELECT COUNT(*) || ':' || COALESCE(MAX(id), 0)
                          FROM vocal_phrases),
-                      (SELECT COUNT(*) || ':' || COALESCE(SUM(bpm), 0)
+                      (SELECT COUNT(*) || ':' || COALESCE(SUM(LENGTH(beats)), 0)
+                         || ':' || COALESCE(MAX(created_at), '')
                          FROM allin1_analysis),
                       -- The sidecars the songs' bars are averaged from.
                       (SELECT COUNT(*) || ':' || COALESCE(MAX(written_at), '')
