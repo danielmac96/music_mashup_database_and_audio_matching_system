@@ -383,6 +383,32 @@ def upsert_stem(song_id: int, stem_type: str, file_path: str,
     conn.close()
 
 
+def files_of_others(conn: sqlite3.Connection, song_id: int) -> set:
+    """Every audio file another song's rows name, lower-cased (a Mac's disk does
+    not tell "Free" from "FREE"). Files written before names carried the song id
+    can be shared, and are never written over or deleted for one of the songs."""
+    return {str(r[0]).lower() for r in conn.execute(
+        "SELECT raw_path FROM songs WHERE id<>? AND raw_path<>'' "
+        "UNION SELECT file_path FROM stems WHERE song_id<>? AND file_path<>''",
+        (song_id, song_id)) if r[0]}
+
+
+def own_files(song_id: int, db_path: Path = DB_PATH) -> Dict[str, Path]:
+    """{'full' | stem type: path} for the files this song's rows name and no
+    other song's do."""
+    conn = get_conn(db_path)
+    try:
+        taken = files_of_others(conn, song_id)
+        found = {r["stem_type"]: r["file_path"] for r in conn.execute(
+            "SELECT stem_type, file_path FROM stems WHERE song_id=?", (song_id,))}
+        raw = conn.execute("SELECT raw_path FROM songs WHERE id=?", (song_id,)).fetchone()
+        if raw and raw["raw_path"]:
+            found["full"] = raw["raw_path"]
+        return {k: Path(v) for k, v in found.items() if v and v.lower() not in taken}
+    finally:
+        conn.close()
+
+
 def resolve_audio_path(song_id: int, stem_type: str,
                        db_path: Path = DB_PATH) -> Optional[Path]:
     """Where this song's `stem_type` audio actually lives on disk, or None.
@@ -753,27 +779,15 @@ def delete_song(song_id: int, db_path: Path = DB_PATH) -> Dict:
     if not song:
         conn.close()
         return {"existed": False, "files": []}
-    files: List[str] = []
-    if song["raw_path"]:
+    files = _clear_audio_derived(conn, song_id, flag=False)
+    if song["raw_path"] and song["raw_path"].lower() not in files_of_others(conn, song_id):
         files.append(song["raw_path"])
-    for r in conn.execute("SELECT file_path FROM stems WHERE song_id=?", (song_id,)).fetchall():
-        if r["file_path"]:
-            files.append(r["file_path"])
-    conn.execute("DELETE FROM features WHERE song_id=?", (song_id,))
-    arrays.delete_for(conn, song_id)
-    conn.execute("DELETE FROM sections WHERE song_id=?", (song_id,))
-    conn.execute("DELETE FROM stems WHERE song_id=?", (song_id,))
-    conn.execute(
-        "DELETE FROM mashup_candidates WHERE vocal_song_id=? OR inst_song_id=?",
-        (song_id, song_id))
     # Keep the tracklist rows but drop the link so the mix can be re-ingested.
     conn.execute("UPDATE mix_tracks SET song_id=NULL WHERE song_id=?", (song_id,))
     # Same for crates: the shortlist entry survives a deleted download (that is
     # the point of a crate), but it must stop claiming to be a library group's
     # member or the group's count outruns the rows it can filter to.
     conn.execute("UPDATE crate_items SET song_id=NULL WHERE song_id=?", (song_id,))
-    conn.execute("DELETE FROM embeddings WHERE song_id=?", (song_id,))
-    conn.execute("DELETE FROM song_bars WHERE song_id=?", (song_id,))
     conn.execute("DELETE FROM songs WHERE id=?", (song_id,))
     conn.commit()
     conn.close()
@@ -937,6 +951,66 @@ def confirm_audio(song_id: int, db_path: Path = DB_PATH) -> Optional[Dict]:
         conn.close()
 
 
+# What is measured from a song's audio: every table keyed by song_id that a
+# different recording makes wrong. Both section engines' rows, or the old cut
+# keeps being ranked over the new audio.
+_AUDIO_DERIVED_TABLES = ("features", "sections", "sections_allin1", "allin1_analysis",
+                         "allin1_embeddings", "vocal_phrases", "analysis_frames",
+                         "embeddings", "song_bars", "stems")
+
+
+def _clear_audio_derived(conn: sqlite3.Connection, song_id: int,
+                         flag: bool = True) -> List[str]:
+    """Forget everything measured from this song's audio, on the caller's
+    connection. Returns its stem files, for the caller to unlink after the
+    commit, leaving out any another song plays from. The judgements stay (they are
+    irreplaceable), flagged: the sections they name were the old recording's."""
+    taken = files_of_others(conn, song_id)
+    raw = conn.execute("SELECT raw_path FROM songs WHERE id=?", (song_id,)).fetchone()
+    mix = (raw["raw_path"] or "").lower() if raw else ""
+    files = [r["file_path"] for r in conn.execute(
+        "SELECT file_path FROM stems WHERE song_id=?", (song_id,))
+        if r["file_path"] and r["file_path"].lower() not in taken | {mix}]
+    arrays.delete_for(conn, song_id)
+    for table in _AUDIO_DERIVED_TABLES:
+        conn.execute(f"DELETE FROM {table} WHERE song_id=?", (song_id,))
+    conn.execute("DELETE FROM mashup_candidates WHERE vocal_song_id=? OR inst_song_id=?",
+                 (song_id, song_id))
+    for table in ("pair_feedback", "studio_ratings") if flag else ():
+        conn.execute(
+            f"""UPDATE {table} SET sections_stale=1
+                WHERE (vocal_song_id=? AND vocal_section IS NOT NULL)
+                   OR (inst_song_id=? AND inst_section IS NOT NULL)""",
+            (song_id, song_id))
+    conn.execute("UPDATE songs SET quick_state=NULL, allin1_state=NULL, allin1_error=NULL "
+                 "WHERE id=?", (song_id,))
+    return files
+
+
+def audio_replaced(song_id: int, same_recording: bool,
+                   db_path: Path = DB_PATH) -> List[str]:
+    """The song's file now holds other audio: its stems are of the old one.
+
+    The same recording fetched again keeps its sections, so the judgements are
+    carried to the new cut by time (remap_feedback_sections). Anything else, such
+    as a 30 s preview replaced by the song, clears all that was measured. Returns
+    the stem files to unlink."""
+    conn = get_conn(db_path)
+    try:
+        if same_recording:
+            keep = {str(p) for p in own_files(song_id, db_path).values()}
+            files = [r["file_path"] for r in conn.execute(
+                "SELECT file_path FROM stems WHERE song_id=? AND stem_type<>'full'",
+                (song_id,)) if r["file_path"] in keep]
+            conn.execute("DELETE FROM stems WHERE song_id=?", (song_id,))
+        else:
+            files = _clear_audio_derived(conn, song_id)
+        conn.commit()
+        return files
+    finally:
+        conn.close()
+
+
 def update_song_url(song_id: int, new_url: str, db_path: Path = DB_PATH,
                     provenance: Optional[Dict] = None) -> Dict:
     """Point a song at a new source_url and reset its derived pipeline data so a
@@ -961,31 +1035,9 @@ def update_song_url(song_id: int, new_url: str, db_path: Path = DB_PATH,
     if clash:
         conn.close()
         raise ValueError(f"Another track (id {clash['id']}) already uses that URL")
-    files: List[str] = []
-    if song["raw_path"]:
+    files = _clear_audio_derived(conn, song_id)
+    if song["raw_path"] and song["raw_path"].lower() not in files_of_others(conn, song_id):
         files.append(song["raw_path"])
-    for r in conn.execute("SELECT file_path FROM stems WHERE song_id=?", (song_id,)).fetchall():
-        if r["file_path"]:
-            files.append(r["file_path"])
-    conn.execute("DELETE FROM features WHERE song_id=?", (song_id,))
-    arrays.delete_for(conn, song_id)
-    conn.execute("DELETE FROM sections WHERE song_id=?", (song_id,))
-    conn.execute("DELETE FROM stems WHERE song_id=?", (song_id,))
-    conn.execute(
-        "DELETE FROM mashup_candidates WHERE vocal_song_id=? OR inst_song_id=?",
-        (song_id, song_id))
-    # Different audio: the judgements stay (irreplaceable), but the section
-    # indexes they name belonged to the old file's structure.
-    conn.execute(
-        """UPDATE pair_feedback SET sections_stale=1
-           WHERE (vocal_song_id=? AND vocal_section IS NOT NULL)
-              OR (inst_song_id=? AND inst_section IS NOT NULL)""",
-        (song_id, song_id))
-    conn.execute(
-        """UPDATE studio_ratings SET sections_stale=1
-           WHERE (vocal_song_id=? AND vocal_section IS NOT NULL)
-              OR (inst_song_id=? AND inst_section IS NOT NULL)""",
-        (song_id, song_id))
     # source follows the link: a track pointed back at SoundCloud must stop
     # claiming the YouTube source a fallback once gave it.
     from ingest.sources import classify_url
