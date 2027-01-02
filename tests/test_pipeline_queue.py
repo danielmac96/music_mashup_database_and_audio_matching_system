@@ -416,7 +416,7 @@ def test_error_records_last_error_and_progress_clears_it(env):
 def test_reverify_replaces_stale_preview(tmp_path, monkeypatch):
     import downloader.download as dl
     monkeypatch.setattr(dl, "RAW_DIR", tmp_path)
-    out = tmp_path / f"{dl._safe('Song')}_{dl._safe('Artist')}.mp3"
+    out = dl.audio_path(1, "Song", "Artist")
     out.write_bytes(b"preview")
     monkeypatch.setattr(dl, "_get_duration", lambda p: 30.0)  # on-disk file is a preview
     monkeypatch.setattr(dl, "download_track",
@@ -430,7 +430,7 @@ def test_reverify_replaces_stale_preview(tmp_path, monkeypatch):
 def test_reverify_keeps_full_file_without_redownload(tmp_path, monkeypatch):
     import downloader.download as dl
     monkeypatch.setattr(dl, "RAW_DIR", tmp_path)
-    out = tmp_path / f"{dl._safe('Song')}_{dl._safe('Artist')}.mp3"
+    out = dl.audio_path(1, "Song", "Artist")
     out.write_bytes(b"full")
     monkeypatch.setattr(dl, "_get_duration", lambda p: 200.0)  # already full-length
     calls = {"n": 0}

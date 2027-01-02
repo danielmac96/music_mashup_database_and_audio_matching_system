@@ -100,18 +100,24 @@ def separate(song_id: int, title: str, audio_path: Path,
              artist: str = "",
              on_progress: ProgressCb = None,
              force: bool = False,
-             device: Optional[str] = None) -> Optional[Dict]:
+             device: Optional[str] = None,
+             own: Optional[Dict[str, Path]] = None) -> Optional[Dict]:
     """Separate ``audio_path`` into the four htdemucs sources plus the summed
     instrumental. Returns ``{vocals, instrumental, drums, bass, other: Path,
     separator: tag}``; ``separator`` is None when every file was already on
     disk and reused (the caller keeps the stored tag). None on failure.
-    ``device`` defaults to ``demucs_device()``."""
+    ``device`` defaults to ``demucs_device()``. ``own`` names the files the
+    track already has; any other is named with its song id, since two titles can
+    be the same once cut (readme §7)."""
     safe_title  = sanitize_filename_chars(title)[:40]
     safe_artist = sanitize_filename_chars(artist)[:30]
-    safe_name   = f"{safe_title}_{safe_artist}"
+    safe_name   = f"{safe_title}_{safe_artist}_{int(song_id)}"
     dirs = stem_dirs()
 
     def _p(kind: str) -> Path:
+        mine = (own or {}).get(kind)
+        if mine and Path(mine).suffix == f".{STEM_FORMAT}":
+            return Path(mine)
         return dirs[kind] / f"{safe_name}_{kind}.{STEM_FORMAT}"
 
     if not force:

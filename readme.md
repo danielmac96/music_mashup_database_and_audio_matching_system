@@ -634,7 +634,8 @@ read the same functions).
 
 ### 5.2 Download
 
-`downloader/download.py`, output `audio/full_song/{title}_{artist}.mp3`.
+`downloader/download.py`, output
+`audio/full_song/{title}_{artist}_{song id}.mp3`.
 
 1. **Anonymous SoundCloud** download (never logged in).
 2. If SoundCloud refuses or serves a **≤ 35 s preview**, a **verified YouTube
@@ -1643,6 +1644,17 @@ suggested.
   (`studioMix.js` is pinned to it), and `matcher/corrections.py` is their one reader in `matcher/`: it feeds
   training, and tells Studio how to reopen a corrected pair (`as_rated`, read
   by one route); never a rule score, and it never writes.
+- **A song's audio files are its own.** New downloads and stems carry the song
+  id in their name, because a title cut at 40 characters can belong to two
+  uploads. Files named before that stay where the database points
+  (`models.own_files`); one that two songs' rows name is never written over,
+  reused or deleted for either, and downloading such a track again gives it its
+  own. Stems are reused only when this song's rows name them.
+- **New audio drops what was measured on the old.** `models._clear_audio_derived`
+  is the one list (both engines' sections, allin1, phrases, sidecars, stems);
+  add a new audio-derived table to `_AUDIO_DERIVED_TABLES`. The same recording
+  fetched again (`audio_replaced(same_recording=True)`) loses only its stems, so
+  the judgements are carried to the new cut by time.
 - **`origin_url` / `origin_duration_secs` are write-once** (only
   `set_song_origin` rewrites them); the substitute check reads
   `origin_duration_secs`, never `duration_secs`.

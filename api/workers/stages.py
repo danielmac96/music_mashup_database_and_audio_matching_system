@@ -235,12 +235,17 @@ def do_download(song_id: int, on_progress: ProgressCb = None) -> dict:
 
     conn = get_conn()
     row = conn.execute(
-        "SELECT id, title, artist, source_url, origin_duration_secs, audio_provenance "
-        "FROM songs WHERE id=?", (song_id,)
+        "SELECT id, title, artist, source_url, origin_duration_secs, audio_provenance, "
+        "raw_path, duration_secs FROM songs WHERE id=?", (song_id,)
     ).fetchone()
     conn.close()
     if not row:
         raise StageError(f"Song {song_id} not found")
+    from analysis.cache import content_hash
+    from database.models import own_files
+    old = Path(row["raw_path"]) if row["raw_path"] else None
+    old_hash = content_hash(old) if old and old.exists() else None
+    old_secs = _mix_secs(old) if old_hash else row["duration_secs"]
 
     try:
         with _STAGE_GATES["download"], _timed("download", song_id):
@@ -250,6 +255,7 @@ def do_download(song_id: int, on_progress: ProgressCb = None) -> dict:
                 # The length of the record the row was LINKED to — never
                 # duration_secs, which a previous substitute may have rewritten.
                 expected_duration=expected_length(row["origin_duration_secs"]),
+                out_path=own_files(song_id).get("full"),
             )
     except DownloadError as exc:
         # Classified failure (DRM / Go+ / geo / private / removed / network /
@@ -265,6 +271,10 @@ def do_download(song_id: int, on_progress: ProgressCb = None) -> dict:
         raise StageError(msg, _tb(exc))
 
     if result and result.path.exists():
+        if old and (old_hash is None or content_hash(result.path) != old_hash):
+            from ingest.match_score import duration_agrees
+            _forget_old_audio(song_id, duration_agrees(
+                result.duration_secs or _mix_secs(result.path), old_secs))
         update_song_status(song_id, "downloaded", raw_path=str(result.path))
         # New audio (or the same audio re-fetched): the quick tier runs for it
         # again — a cache hit when the bytes did not change.
@@ -285,6 +295,22 @@ def do_download(song_id: int, on_progress: ProgressCb = None) -> dict:
 
 
 # ── Stem separation ───────────────────────────────────────────────────────────
+
+def _mix_secs(path: Path) -> Optional[float]:
+    """Length of a downloaded mix, an MP3 included, or None."""
+    from downloader.download import _get_duration
+    return _get_duration(path)
+
+
+def _forget_old_audio(song_id: int, same_recording: bool) -> None:
+    """The track's file holds other audio than its stems were made from."""
+    from database.models import audio_replaced
+    for p in audio_replaced(song_id, same_recording):
+        try:
+            Path(p).unlink(missing_ok=True)
+        except OSError:
+            log.warning("could not delete the old stem %s", p)
+
 
 def _audio_secs(path: Path) -> Optional[float]:
     """Length of an audio file from its header, or None. soundfile reads the
@@ -325,7 +351,12 @@ def do_stems(song_id: int, on_progress: ProgressCb = None) -> dict:
 
     wanted_tag = separator_tag()
     prior_tag = existing_tags.get("vocals") or existing_tags.get("instrumental")
-    force = bool(prior_tag) and str(prior_tag) != wanted_tag
+    # Files on disk are this song's stems only when its rows say so: a name alone
+    # may be another upload's, or the audio's before it was replaced.
+    from database.models import own_files
+    own = own_files(song_id)
+    force = (str(prior_tag) != wanted_tag
+             or not {"vocals", "instrumental"} <= set(own))
 
     try:
         with _STAGE_GATES["stems"], _timed("stems", song_id,
@@ -341,7 +372,7 @@ def do_stems(song_id: int, on_progress: ProgressCb = None) -> dict:
                     stems = separate(
                         song_id=row["id"], title=row["title"], audio_path=raw_path,
                         artist=row["artist"] or "", on_progress=on_progress,
-                        force=force, device=dev,
+                        force=force, device=dev, own=own,
                     )
                 if stems:
                     break

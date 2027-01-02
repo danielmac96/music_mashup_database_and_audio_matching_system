@@ -150,16 +150,26 @@ def _youtube_attempts() -> tuple[_YtAttempt, ...]:
     )
 
 
+def audio_path(song_id: int, title: str, artist: str = "") -> Path:
+    """Where a track's audio is written. The id is in the name because the title
+    is cut at 40 characters: an acapella and an instrumental of one song, or two
+    uploads of one title, would otherwise be one file (readme §7)."""
+    return RAW_DIR / f"{_safe(title)}_{_safe(artist)}_{int(song_id)}.mp3"
+
+
 def download_track(song_id: int, title: str, source_url: str,
                    artist: str = "",
                    on_progress: ProgressCb = None,
-                   expected_duration: Optional[float] = None) -> DownloadResult:
+                   expected_duration: Optional[float] = None,
+                   out_path: Optional[Path] = None) -> DownloadResult:
     """Download a track's audio. Returns a DownloadResult on success; raises
     DownloadError with a user-facing reason on failure (never returns None).
 
     ``expected_duration`` is the length of the record the row was linked to
-    (songs.origin_duration_secs). A substitute upload must agree with it."""
-    out_path = RAW_DIR / f"{_safe(title)}_{_safe(artist)}.mp3"
+    (songs.origin_duration_secs). A substitute upload must agree with it.
+    ``out_path`` is the file the track already has (models.own_file), so one
+    downloaded under an older name is found again."""
+    out_path = out_path or audio_path(song_id, title, artist)
 
     # A direct YouTube source routes through the retry ladder (see _download_ytdlp)
     # and a short result is a genuine short video, not a SoundCloud Go+ preview —
@@ -240,7 +250,8 @@ class ReverifyResult(NamedTuple):
 def reverify_track(song_id: int, title: str, source_url: str,
                    artist: str = "",
                    on_progress: ProgressCb = None,
-                   expected_duration: Optional[float] = None) -> ReverifyResult:
+                   expected_duration: Optional[float] = None,
+                   out_path: Optional[Path] = None) -> ReverifyResult:
     """Re-check a previously-downloaded track.
 
     If the file on disk is already full-length, just report its true duration so
@@ -248,7 +259,7 @@ def reverify_track(song_id: int, title: str, source_url: str,
     preview during ingest) can be corrected. If the file is missing or still a
     ~30s preview, re-run the normal download — which unlinks the preview and
     fires the YouTube full-track fallback — and flag the swap via `replaced`."""
-    out_path = RAW_DIR / f"{_safe(title)}_{_safe(artist)}.mp3"
+    out_path = out_path or audio_path(song_id, title, artist)
     disk_dur = _get_duration(out_path) if out_path.exists() else None
 
     if disk_dur and disk_dur > PREVIEW_MAX_SECS:
@@ -259,7 +270,8 @@ def reverify_track(song_id: int, title: str, source_url: str,
     try:
         result = download_track(song_id, title, source_url, artist=artist,
                                 on_progress=on_progress,
-                                expected_duration=expected_duration)
+                                expected_duration=expected_duration,
+                                out_path=out_path)
     except DownloadError as exc:
         log.warning(f"Reverify re-download failed: {exc}")
         return ReverifyResult(None, None, replaced=False)

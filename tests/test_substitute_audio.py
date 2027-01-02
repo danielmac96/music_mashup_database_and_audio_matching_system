@@ -251,7 +251,7 @@ def test_drm_track_with_no_verified_upload_fails_with_the_reason(monkeypatch, tm
 
 def test_existing_file_of_the_wrong_length_is_not_reused(monkeypatch, tmp_path):
     monkeypatch.setattr(download, "RAW_DIR", tmp_path)
-    stale = tmp_path / f"{download._safe('Massive')}_{download._safe('Drake')}.mp3"
+    stale = download.audio_path(8, "Massive", "Drake")
     stale.write_bytes(b"the remix")
     monkeypatch.setattr(download, "_get_duration", lambda p: 180.0)
     monkeypatch.setattr(download, "_download_ytdlp", lambda *a, **k: download._DlOutcome(
