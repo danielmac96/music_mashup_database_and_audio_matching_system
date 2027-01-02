@@ -12,8 +12,8 @@ from pydantic import BaseModel
 
 from database.models import (
     delete_song, get_all_features, get_all_songs, get_conn, get_features_for_song,
-    mark_pairs_input,
-    get_sections, resolve_audio_path, update_features_manual, update_hook,
+    get_sections, resolve_audio_path, set_beat_phase as save_beat_phase,
+    update_features_manual, update_hook,
     update_song_url,
 )
 from ingest.sources import classify_url, normalize_url
@@ -637,16 +637,7 @@ def set_beat_phase(song_id: int, body: BeatPhaseUpdate) -> dict:
         raise HTTPException(status_code=400,
                             detail="phase must be 0, 1, 2 or 3 (position within a 4/4 bar)")
 
-    conn = get_conn()
-    cur = conn.execute(
-        "UPDATE features SET beat_phase=? WHERE song_id=? AND stem_type=?",
-        (body.phase, song_id, body.stem),
-    )
-    if cur.rowcount:
-        mark_pairs_input(conn, song_id)
-    conn.commit()
-    updated = cur.rowcount
-    conn.close()
+    updated = save_beat_phase(song_id, body.stem, body.phase)
     if updated == 0:
         raise HTTPException(
             status_code=404,

@@ -1060,6 +1060,10 @@ def _harmony_ceiling(v_mat, v_spans, b_mat, b_spans, rows: slice) -> np.ndarray:
 # manually corrected half/double-time read (update_features_manual) from being
 # overwritten by allin1's own read of the original.
 ALLIN1_BPM_MAX_DRIFT = 0.06
+# A BPM typed by hand wins over allin1's, unless the two are this close: then it
+# is the same tempo written short ("128" for 127.96), and the bar lines need the
+# exact one.
+HAND_BPM_SAME = 0.5
 
 
 def _full_by_song(full_rows, db_path=None) -> Dict[int, dict]:
@@ -1100,8 +1104,13 @@ def _full_by_song(full_rows, db_path=None) -> Dict[int, dict]:
         log.warning("could not read allin1 tempos; scoring on the Essentia grid",
                     exc_info=True)
         return out
+    from database import models
+    by_hand = models.hand_bpm_by_song(
+        refined.keys(), **({"db_path": db_path} if db_path else {})) if refined else {}
     for song_id, a1_bpm in refined.items():
         row = out.get(song_id)
+        if abs(by_hand.get(song_id, a1_bpm) - a1_bpm) > HAND_BPM_SAME:
+            continue
         ess = _bpm(row.get("bpm")) if row else 0.0
         if not ess:
             continue
