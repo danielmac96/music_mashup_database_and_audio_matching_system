@@ -1497,6 +1497,12 @@ def _score_all_pairs(db_path=None, bpm_max_diff: Optional[float] = None,
         tiebreak, so equal-scoring rows rank as the in-order loop ranked them
         whatever order the pairs are priced in."""
         nonlocal scored
+        if with_sections and not _usable(top["song_id"], True) \
+                and _sections(top["song_id"]):
+            # Cut into sections and nobody sings in any: an instrumental, whose
+            # vocal stem is residue. It is a bed, never the vocal. Without this it
+            # was stored section-less, past the timing gate and the section fit.
+            return
         keeper = keepers[combo_type]
         # One row per section pair (E.3): "chorus over drop" and "verse over
         # breakdown" are different ideas about the same two records.
