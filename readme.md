@@ -885,7 +885,9 @@ A track with a mix row and no stems stands its mix in for both
 
 **Gate.** BPM within `BPM_MAX_DIFF = 16` after reading the other side at half,
 normal or double time; key gate off by default (`pitch_cost` prices a
-transpose); excluded tracks, same-song and same-variant pairs never score.
+transpose); excluded tracks, same-song and same-variant pairs never score. A
+track whose sections hold no singing is never the vocal (it is still a bed); one
+not cut into sections yet keeps its single section-less row.
 
 **Song-level sub-scores** (weights normalised live, `config.MATCH_WEIGHTS`):
 `bpm_score` (0.22), `key_score` (0.26, replaced by measured harmony once the
