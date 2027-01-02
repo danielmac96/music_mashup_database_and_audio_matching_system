@@ -19,6 +19,7 @@ rows. Four rules, all load-bearing:
 """
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 from dataclasses import dataclass
@@ -354,6 +355,48 @@ def _original_match(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE mashup_candidates ADD COLUMN {name} {kind}")
 
 
+def _feature_corrections(conn: sqlite3.Connection) -> None:
+    """Values set by hand (readme §7): a BPM, a key, a bar 1. They used to live
+    only in the `features` row the next analysis overwrites.
+
+    Corrections made before this table existed are recovered where the row still
+    shows them: the analyser's own readings sit beside the value it stored, and
+    it never stores a tempo over 6 % from its own reading or a key other than
+    its primary profile's. A bar 1 set by hand leaves no such trace. Nothing in
+    `features` is changed."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS feature_corrections (
+        song_id     INTEGER NOT NULL,
+        stem_type   TEXT NOT NULL,      -- '' = the whole song (bpm, key, mode)
+        bpm         REAL,
+        key         TEXT,
+        mode        TEXT,
+        beat_phase  INTEGER,
+        bar_one_sec REAL,               -- the beat that phase named, in seconds
+        updated_at  TEXT DEFAULT (datetime('now')),
+        PRIMARY KEY (song_id, stem_type)
+    )""")
+    rows = conn.execute(
+        "SELECT song_id, bpm, key, mode, bpm_candidates_json, key_candidates_json "
+        "FROM features WHERE stem_type='full'").fetchall()
+    for song_id, bpm, key, mode, bpms, keys in rows:
+        by_hand = {}
+        try:
+            own = next((v for k, v in (json.loads(bpms or "null") or {}).items()
+                        if k.startswith("rhythm_") and v), None)
+            if bpm and own and abs(bpm - own) / own > 0.07:
+                by_hand["bpm"] = bpm
+            first = next(iter((json.loads(keys or "null") or {}).values()), None)
+            if key and mode and first and [key, mode] != list(first[:2]):
+                by_hand.update(key=key, mode=mode)
+        except (ValueError, TypeError, AttributeError):
+            log.warning("could not read the analyser's own values for song %s", song_id)
+        if by_hand:
+            conn.execute(
+                "INSERT OR IGNORE INTO feature_corrections (song_id, stem_type, bpm, key, mode) "
+                "VALUES (?, '', ?, ?, ?)",
+                (song_id, by_hand.get("bpm"), by_hand.get("key"), by_hand.get("mode")))
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(7, "baseline", _baseline),
     Migration(8, "pair_events", _pair_events),
@@ -363,6 +406,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(12, "window_spans_and_downbeat", _window_spans),
     Migration(13, "studio_ratings", _studio_ratings),
     Migration(14, "original_match", _original_match),
+    Migration(15, "feature_corrections", _feature_corrections),
 )
 
 SCHEMA_VERSION = MIGRATIONS[-1].version

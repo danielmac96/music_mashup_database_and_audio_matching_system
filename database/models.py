@@ -482,6 +482,71 @@ def needs_scoring(song_id: int, db_path: Path = DB_PATH) -> bool:
     return bool(row["pairs_input_at"] and row["pairs_input_at"] > row["scored_at"])
 
 
+def _apply_corrections(conn: sqlite3.Connection, song_id: int, stem_type: str,
+                       beat_times=None) -> None:
+    """Put the values set by hand back over a features row the analyser has just
+    written, on the caller's connection (readme §7). A bar 1 is a moment in the
+    song, so it is found again on the new beats rather than by its old index."""
+    for c in conn.execute(
+            "SELECT * FROM feature_corrections WHERE song_id=? AND stem_type IN ('', ?)",
+            (song_id, stem_type)).fetchall():
+        new = {k: c[k] for k in ("bpm", "key", "mode", "beat_phase") if c[k] is not None}
+        if c["key"] and c["mode"]:
+            new["camelot"] = camelot_for(c["key"], c["mode"])
+        beats = list(beat_times) if beat_times is not None else []
+        if c["beat_phase"] is not None and c["bar_one_sec"] is not None and beats:
+            new["beat_phase"] = min(range(len(beats)),
+                                    key=lambda i: abs(beats[i] - c["bar_one_sec"])) % 4
+        if new:
+            conn.execute(
+                f"UPDATE features SET {', '.join(f'{k}=?' for k in new)} "
+                "WHERE song_id=? AND stem_type=?", (*new.values(), song_id, stem_type))
+
+
+def _save_correction(conn: sqlite3.Connection, song_id: int, stem_type: str,
+                     values: Dict) -> None:
+    """Remember what the user set by hand; fields not given keep what they had."""
+    conn.execute("INSERT OR IGNORE INTO feature_corrections (song_id, stem_type) VALUES (?, ?)",
+                 (song_id, stem_type))
+    conn.execute(
+        f"UPDATE feature_corrections SET {', '.join(f'{k}=?' for k in values)}, "
+        "updated_at=datetime('now') WHERE song_id=? AND stem_type=?",
+        (*values.values(), song_id, stem_type))
+
+
+def hand_bpm_by_song(song_ids, db_path: Path = DB_PATH) -> Dict[int, float]:
+    """{song_id: the BPM the user typed}, for the songs that have one."""
+    want = {int(s) for s in song_ids}
+    conn = get_conn(db_path)
+    try:
+        return {r["song_id"]: float(r["bpm"]) for r in conn.execute(
+            "SELECT song_id, bpm FROM feature_corrections "
+            "WHERE stem_type='' AND bpm IS NOT NULL") if r["song_id"] in want}
+    finally:
+        conn.close()
+
+
+def set_beat_phase(song_id: int, stem_type: str, phase: int,
+                   db_path: Path = DB_PATH) -> int:
+    """Declare which beat of the bar a stem's grid starts on, and remember it
+    across re-analysis. Returns the rows updated (0 = not analysed yet)."""
+    conn = get_conn(db_path)
+    try:
+        updated = conn.execute(
+            "UPDATE features SET beat_phase=? WHERE song_id=? AND stem_type=?",
+            (phase, song_id, stem_type)).rowcount
+        if updated:
+            beats = arrays.get(conn, song_id, stem_type, "beat_times")
+            _save_correction(conn, song_id, stem_type, {
+                "beat_phase": phase,
+                "bar_one_sec": beats[phase] if phase < len(beats) else None})
+            mark_pairs_input(conn, song_id)
+        conn.commit()
+        return updated
+    finally:
+        conn.close()
+
+
 def upsert_features(song_id: int, stem_type: str, features: dict,
                     db_path: Path = DB_PATH):
     mfcc = features.pop("mfcc", None)
@@ -529,6 +594,7 @@ def upsert_features(song_id: int, stem_type: str, features: dict,
         )
         for name, values in array_values.items():
             arrays.put(conn, song_id, stem_type, name, values)
+        _apply_corrections(conn, song_id, stem_type, array_values.get("beat_times"))
         mark_pairs_input(conn, song_id)
         conn.commit()
     finally:
@@ -760,6 +826,7 @@ def delete_song(song_id: int, db_path: Path = DB_PATH) -> Dict:
         if r["file_path"]:
             files.append(r["file_path"])
     conn.execute("DELETE FROM features WHERE song_id=?", (song_id,))
+    conn.execute("DELETE FROM feature_corrections WHERE song_id=?", (song_id,))
     arrays.delete_for(conn, song_id)
     conn.execute("DELETE FROM sections WHERE song_id=?", (song_id,))
     conn.execute("DELETE FROM stems WHERE song_id=?", (song_id,))
@@ -968,6 +1035,8 @@ def update_song_url(song_id: int, new_url: str, db_path: Path = DB_PATH,
         if r["file_path"]:
             files.append(r["file_path"])
     conn.execute("DELETE FROM features WHERE song_id=?", (song_id,))
+    # A tempo, key or bar 1 set by hand described the recording being replaced.
+    conn.execute("DELETE FROM feature_corrections WHERE song_id=?", (song_id,))
     arrays.delete_for(conn, song_id)
     conn.execute("DELETE FROM sections WHERE song_id=?", (song_id,))
     conn.execute("DELETE FROM stems WHERE song_id=?", (song_id,))
@@ -1095,11 +1164,15 @@ def update_features_manual(song_id: int, *, bpm: Optional[float] = None,
     the song, because a song's tempo and key are shared across its stems and the
     matcher reads BPM/key from the vocals and instrumental rows. Camelot is
     recomputed whenever key or mode changes. Only the fields passed are touched.
+    What differs from the full mix's stored value is remembered in
+    `feature_corrections` and put back after every later analysis: the editor
+    sends every field, and one left alone is not a correction.
     Returns the number of feature rows updated (0 = track not analysed yet)."""
     conn = get_conn(db_path)
     rows = conn.execute(
-        "SELECT stem_type, key, mode FROM features WHERE song_id=?", (song_id,)
+        "SELECT stem_type, bpm, key, mode FROM features WHERE song_id=?", (song_id,)
     ).fetchall()
+    was = next((r for r in rows if r["stem_type"] == "full"), None)
     updated = 0
     for r in rows:
         new_key = key if key is not None else r["key"]
@@ -1123,6 +1196,16 @@ def update_features_manual(song_id: int, *, bpm: Optional[float] = None,
         )
         updated += 1
     if updated:
+        was = was or rows[0]
+        by_hand: Dict = {}
+        if bpm is not None and (was["bpm"] is None or float(bpm) != was["bpm"]):
+            by_hand["bpm"] = float(bpm)
+        new = (key if key is not None else was["key"],
+               mode if mode is not None else was["mode"])
+        if new != (was["key"], was["mode"]):
+            by_hand.update(key=new[0], mode=new[1])
+        if by_hand:
+            _save_correction(conn, song_id, "", by_hand)
         mark_pairs_input(conn, song_id)
     conn.commit()
     conn.close()

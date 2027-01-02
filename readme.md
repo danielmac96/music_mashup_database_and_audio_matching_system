@@ -977,8 +977,9 @@ and `feature_arrays.beat_times` describe one tempo; and once allin1 has tracked
 a track's downbeats its BPM becomes the scoring tempo
 (`match._full_by_song`), because the pairing is placed and timed on those
 downbeats. The refinement is taken only inside the estimate's own octave
-(±6 %), so a half/double-time disagreement — or a BPM corrected by hand — is
-kept rather than re-folded, and `bpm_confidence` stays Essentia's (allin1's
+(±6 %), so a half/double-time disagreement is kept rather than re-folded, and a
+BPM corrected by hand wins over it unless the two are within 0.5 BPM
+(`HAND_BPM_SAME`: then it is the same tempo written short), and `bpm_confidence` stays Essentia's (allin1's
 `conf_mean` is a downbeat activation, not comparable with the grid confidence
 `effort_grid` ranks across the library).
 
@@ -1515,6 +1516,8 @@ suggested.
 - `features` — one row per stem: tempo/grid/phase, key, loudness, MFCC,
   spectral, bands, hook window, `analyzer`, and the Essentia extras (`lufs`,
   `true_peak`, `tuning_hz`, `chords_json`, `melody_json`, `tags_json`, …).
+- `feature_corrections` (migration 15) — the BPM, key and bar 1 you set by
+  hand, put back over `features` after every analysis (§7).
 - `feature_arrays` — a stem's `beat_times` and `waveform_rms` as float32 BLOBs.
 - `analysis_frames` — where each stem's `.npz` sidecar lives.
 - `feature_cache` — per content hash and feature group: version, params hash,
@@ -1604,6 +1607,13 @@ suggested.
   Essentia does not import, analysis is refused (`stages.require_analyzer`),
   and an incomplete Essentia result fails the stem instead of being patched.
   Extras are always written by `update_features_extras`.
+- **A value set by hand outlives every analysis.** `update_features_manual` and
+  `models.set_beat_phase` record it in `feature_corrections`, and
+  `upsert_features` puts it back in the analyser's own transaction; a new writer
+  of `bpm`, `key`, `mode` or `beat_phase` does the same. Only what differs from
+  the stored value is recorded (the editor sends every field), and bar 1 is kept
+  as a moment in the song, found again on the new beats. Only new audio (a
+  changed link) or deleting the track drops it.
 - **`feature_arrays` is the only writer of the beat grid and waveform**;
   `upsert_features` pops them into it.
 - **A pair is keyed by its four ids, never by `candidate.id`**:
