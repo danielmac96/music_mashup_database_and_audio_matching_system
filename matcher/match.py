@@ -1290,8 +1290,10 @@ def _score_all_pairs(db_path=None, bpm_max_diff: Optional[float] = None,
     import sys
     sys.path.insert(0, str(Path(__file__).parent.parent))
     from database.models import (
-        bulk_upsert_candidates, candidate_row, clear_candidates,
-        get_all_features, get_sections, DB_PATH, FEATURES_SCORING_COLUMNS,
+        candidate_row, drop_staged_candidates, get_all_features,
+        newest_candidate_id, replace_song_candidates, stage_candidates,
+        swap_in_candidates, STAGED_CANDIDATES,
+        get_sections, DB_PATH, FEATURES_SCORING_COLUMNS,
     )
     # Read once per run, so a scoring pass is internally consistent even if the
     # user saves settings while it is going, and so a knob turned in the UI
@@ -1341,11 +1343,9 @@ def _score_all_pairs(db_path=None, bpm_max_diff: Optional[float] = None,
     model_version = None
 
     only = {int(x) for x in song_ids} if song_ids is not None else None
-    if only is None:
-        clear_candidates(db_path=db)
-    else:
-        from database.models import delete_song_candidates
-        delete_song_candidates(only, keep_scorers=(FORCED_SCORER,), db_path=db)
+    # The stored pairs stay listed until the new ones are ready to replace them:
+    # a run takes minutes, and one that dies must leave the list it found.
+    newest_before = newest_candidate_id(db)
 
     cols        = FEATURES_SCORING_COLUMNS
     vocals      = get_all_features(stem_type="vocals",        columns=cols, db_path=db)
@@ -1709,7 +1709,10 @@ def _score_all_pairs(db_path=None, bpm_max_diff: Optional[float] = None,
 
     if progress:
         progress(90, f"Writing {len(rows)} candidates…")
-    bulk_upsert_candidates(rows, db_path=db)
+    if only is None:
+        stage_candidates(rows, db_path=db)
+    else:
+        replace_song_candidates(rows, only, keep_scorers=(FORCED_SCORER,), db_path=db)
     rows = None
     # The learned model's shrinkage blend over the rows just written — the
     # one place a stored total moves off the rule's (matcher/learning.py).
@@ -1719,6 +1722,7 @@ def _score_all_pairs(db_path=None, bpm_max_diff: Optional[float] = None,
         try:
             from matcher.learning import blend_table
             blended = blend_table(db, song_ids=only,
+                                  table=STAGED_CANDIDATES if only is None else None,
                                   progress=_report(91, 8, "Applying the learned model"))
         except Exception:  # noqa: BLE001 — a model must never break scoring
             log.exception("could not apply the learned model's blend; "
@@ -1727,6 +1731,12 @@ def _score_all_pairs(db_path=None, bpm_max_diff: Optional[float] = None,
         if blended and blended.get("alpha"):
             active_scorer = "blend"
             model_version = blended.get("version")
+    if only is None:
+        try:
+            swap_in_candidates(newest_before, keep_scorers=(FORCED_SCORER,), db_path=db)
+        except BaseException:
+            drop_staged_candidates(db)
+            raise
     # The tracks this run covered now have pairs for their current inputs
     # (songs.scored_at). One statement, on its own connection, after the rows
     # are committed — never a per-track call, and never a write of

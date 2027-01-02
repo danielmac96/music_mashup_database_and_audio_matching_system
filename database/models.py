@@ -27,6 +27,9 @@ from config import (
 _INITIALIZED_PATHS: set = set()
 
 
+BUSY_TIMEOUT_MS = 30_000
+
+
 def get_conn(db_path: Path = DB_PATH) -> sqlite3.Connection:
     """Open the DB, creating the file and tables if they do not exist yet."""
     key = str(db_path)
@@ -49,7 +52,9 @@ def get_conn(db_path: Path = DB_PATH) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     # With parallel pipeline stages writing concurrently, a writer can briefly
     # hold the lock; wait instead of raising 'database is locked' immediately.
-    conn.execute("PRAGMA busy_timeout=5000")
+    # Longer than any single transaction here takes, a re-blend of a large pair
+    # table included: what is refused at the end of the wait can be a star.
+    conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
 
@@ -1838,25 +1843,107 @@ def bulk_upsert_candidates(rows, db_path: Path = DB_PATH,
     return len(rows)
 
 
-def delete_song_candidates(song_ids, keep_scorers=(), db_path: Path = DB_PATH) -> int:
-    """Remove the vocal-over-instrumental rows with any of `song_ids` on
-    either side — the rows a per-track scoring run is about to rewrite.
-    Rows whose scorer is in `keep_scorers` (a forced pair) stay."""
-    ids = [int(x) for x in song_ids]
+def replace_song_candidates(rows, song_ids, keep_scorers=(),
+                            db_path: Path = DB_PATH) -> int:
+    """Swap the vocal-over-instrumental rows with any of `song_ids` on either
+    side for the ones a per-track run has just scored, in one transaction: until
+    it commits the old pairs are listed, and a run that dies leaves them.
+    Rows whose scorer is in `keep_scorers` (a forced pair) stay. Returns the
+    rows written."""
+    ids = sorted({int(x) for x in song_ids})
     if not ids:
         return 0
     marks = ",".join("?" * len(ids))
     keep = list(keep_scorers)
     keep_sql = f" AND COALESCE(scorer, '') NOT IN ({','.join('?' * len(keep))})" if keep else ""
-    conn = get_conn(db_path)
-    try:
-        cur = conn.execute(
+    with connection(db_path) as conn:
+        conn.execute(
             f"""DELETE FROM mashup_candidates
                 WHERE combo_type='vocal_over_instrumental'
                   AND (vocal_song_id IN ({marks}) OR inst_song_id IN ({marks})){keep_sql}""",
             (*ids, *ids, *keep))
+        conn.executemany(_CANDIDATE_INSERT_SQL, rows)
+    return len(rows)
+
+
+# Where a Score library writes before its rows take over (swap_in_candidates).
+# Never read by a route; one left by a killed run is dropped by the next.
+STAGED_CANDIDATES = "mashup_candidates_next"
+
+
+def newest_candidate_id(db_path: Path = DB_PATH) -> int:
+    conn = get_conn(db_path)
+    try:
+        return int(conn.execute("SELECT COALESCE(MAX(id), 0) FROM mashup_candidates").fetchone()[0])
+    finally:
+        conn.close()
+
+
+def _renamed(sql: str, name: str) -> str:
+    """The pair table's own CREATE TABLE, for another name."""
+    return re.sub(r'(CREATE TABLE\s+)("?)mashup_candidates\2', rf"\1{name}", sql, count=1)
+
+
+def stage_candidates(rows, db_path: Path = DB_PATH, chunk_size: int = 5000) -> int:
+    """Write a library run's rows to a table of their own, beside the live pair
+    list, in short commits: everything else can write in between."""
+    conn = get_conn(db_path)
+    try:
+        sql = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' "
+                           "AND name='mashup_candidates'").fetchone()[0]
+        conn.execute(f"DROP TABLE IF EXISTS {STAGED_CANDIDATES}")
+        conn.execute(_renamed(sql, STAGED_CANDIDATES))
+        # Ids go on from the live table's: a row's id is never another pair's.
+        last = conn.execute("SELECT COALESCE(MAX(seq), 0) FROM sqlite_sequence "
+                            "WHERE name='mashup_candidates'").fetchone()[0]
+        conn.execute("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)",
+                     (STAGED_CANDIDATES, last))
         conn.commit()
-        return cur.rowcount
+        insert = _CANDIDATE_INSERT_SQL.split("ON CONFLICT")[0].replace(
+            "INTO mashup_candidates", f"INTO {STAGED_CANDIDATES}")
+        for start in range(0, len(rows), chunk_size):
+            conn.executemany(insert, rows[start:start + chunk_size])
+            conn.commit()
+    finally:
+        conn.close()
+    return len(rows)
+
+
+def swap_in_candidates(since_id: int, keep_scorers=(), db_path: Path = DB_PATH) -> None:
+    """Make the staged rows the pair list, in one transaction. A reader sees the
+    old list or the new one, never an empty or half-written one.
+
+    Rows of `keep_scorers` newer than `since_id` (the newest when the run
+    started) were added while it ran — a pair forced from the dock — and come
+    along, unless the run scored that pairing itself. Judgements live in tables
+    of their own and are not touched."""
+    with connection(db_path) as conn:
+        conn.execute("PRAGMA cache_size=-100000")     # 100 MB, for the index builds
+        conn.execute("BEGIN IMMEDIATE")
+        indexes = conn.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type='index' AND "
+            "tbl_name='mashup_candidates' AND sql IS NOT NULL").fetchall()
+        cols = ", ".join(r[1] for r in conn.execute("PRAGMA table_info(mashup_candidates)")
+                         if r[1] != "id")
+        keep = list(keep_scorers)
+        added = conn.execute(
+            f"SELECT {cols} FROM mashup_candidates WHERE id > ? AND scorer IN "
+            f"({','.join('?' * len(keep))})", (since_id, *keep)).fetchall()
+        conn.execute("DROP TABLE mashup_candidates")
+        conn.execute(f"ALTER TABLE {STAGED_CANDIDATES} RENAME TO mashup_candidates")
+        for _name, sql in indexes:       # built once, over the finished rows
+            conn.execute(sql)
+        conn.executemany(
+            f"INSERT OR IGNORE INTO mashup_candidates ({cols}) VALUES "
+            f"({','.join('?' * (cols.count(',') + 1))})", [tuple(r) for r in added])
+    _RANKS_CACHE.clear()
+
+
+def drop_staged_candidates(db_path: Path = DB_PATH) -> None:
+    conn = get_conn(db_path)
+    try:
+        conn.execute(f"DROP TABLE IF EXISTS {STAGED_CANDIDATES}")
+        conn.commit()
     finally:
         conn.close()
 

@@ -1607,7 +1607,7 @@ suggested.
 - **`feature_arrays` is the only writer of the beat grid and waveform**;
   `upsert_features` pops them into it.
 - **A pair is keyed by its four ids, never by `candidate.id`**:
-  `score_all_pairs` truncates `mashup_candidates`. `pairModel.js`
+  `score_all_pairs` replaces every row of `mashup_candidates`. `pairModel.js`
   `keyOf`/`feedbackKey`, `ux_pair_feedback_section` and
   `pair_notes` all use the same key (`COALESCE`d sections). Many pairs' live
   rows are looked up in ONE query (`candidates_for_pairs`).
@@ -1725,6 +1725,15 @@ suggested.
   compute SQL's `PERCENT_RANK`. The ranks are rebuilt when the table's row
   count, newest id or sum of totals moves; a writer that rewrites
   `inst_energy` alone, in place, would have to clear `models._RANKS_CACHE`.
+
+- **The pair list is replaced, never emptied.** Score library writes its rows to
+  `mashup_candidates_next` in short commits, blends them there, and
+  `models.swap_in_candidates` renames the table into place in one transaction; a
+  per-track run deletes and inserts in one (`replace_song_candidates`). A run
+  that dies leaves the list it found. Nothing may clear the table first, keep
+  the staged name, or swap without the indexes and the id sequence
+  (`tests/test_score_swap.py`). `busy_timeout` is 30 s so a star given during
+  the swap waits instead of being refused.
 
 ### Learning (§5.8)
 
@@ -2093,6 +2102,13 @@ after the response) added at most 1.1 ms p95 to a concurrent read and
 browser sends.
 
 ---
+
+**The pair list during a Score library** (§7; 2027-01-02, a 4-core VM, 400
+synthetic tracks, 226,736 rows, a star written every 0.1 s while it runs): the
+list held 0 pairs for most of the run before and all 226,736 throughout now; the
+longest wait for a star fell from 8.7 s (past 5 s it was refused) to 4.0 s, with
+the other run on the same machine, 2.3 s for the swap alone. Every row
+identical, and the run takes the same time (184 s).
 
 **The learning loop** (§5.8; synthetic, no Docker or audio):
 
