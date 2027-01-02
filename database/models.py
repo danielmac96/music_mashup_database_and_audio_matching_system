@@ -1161,8 +1161,9 @@ def get_all_features(stem_type: str = "full",
                      song_ids: Optional[Sequence[int]] = None,
                      db_path: Path = DB_PATH,
                      conn: Optional[sqlite3.Connection] = None) -> List[Dict]:
-    """Every row for one stem type, joined with the song's title, artist and
-    variant cluster and the stem's quality.
+    """Every row for one stem type, joined with the song's title, artist,
+    variant cluster, genre and release year (the learning loop's surprise terms
+    read those two) and the stem's quality.
 
     `columns` restricts the `features` projection — pass FEATURES_SCORING_COLUMNS
     on the scoring and dedup paths. None selects every column of `features`,
@@ -1189,6 +1190,7 @@ def get_all_features(stem_type: str = "full",
             args += ids
         rows = conn.execute(
             f"""SELECT {proj}, s.title, s.artist, s.variant_cluster,
+                       s.genre, s.release_year,
                        st.quality AS stem_quality
                   FROM features f
                   JOIN songs s ON s.id = f.song_id
