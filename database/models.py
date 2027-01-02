@@ -2321,18 +2321,22 @@ class CandidateRanks:
         return f"CASE mc.combo_type {' '.join(whens)} ELSE 0 END"
 
 
+def candidates_state(conn) -> tuple:
+    """What moves whenever the stored pairs do: the row count, the newest id
+    (ids are AUTOINCREMENT, never reused) and the sum of the totals (an upsert
+    that rewrites a row in place moves that). Reading it is an index scan."""
+    return tuple(conn.execute(
+        "SELECT COUNT(*), MAX(id), SUM(score_total) FROM mashup_candidates").fetchone())
+
+
 def candidate_ranks(db_path: Path = DB_PATH, conn=None) -> CandidateRanks:
-    """The ranks for the table as it is now. The state is its row count, its
-    newest id (ids are AUTOINCREMENT, never reused) and the sum of its totals
-    (an upsert that rewrites a row in place moves that); reading it is an
-    index scan, the rebuild one pass over two columns."""
+    """The ranks for the table as it is now (candidates_state); a rebuild is one
+    pass over two columns."""
     own = conn is None
     if own:
         conn = get_conn(db_path)
     try:
-        state = tuple(conn.execute(
-            "SELECT COUNT(*), MAX(id), SUM(score_total) FROM mashup_candidates"
-        ).fetchone())
+        state = candidates_state(conn)
         key = str(db_path)
         hit = _RANKS_CACHE.get(key)
         if hit is None or hit[0] != state:

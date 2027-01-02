@@ -139,16 +139,18 @@ def _section_counts_by_song() -> dict[int, dict]:
     return out
 
 
-def _mash_summary_by_song() -> tuple[dict, dict]:
-    """Per song, what the library knows about it AS MASHUP MATERIAL, from the
-    whole of mashup_candidates (not the truncated ranked list): how many
-    distinct partners it has as the vocal and as the bed, its best pairing's
-    library percentile, and how much of it is sung. Plus each track's section
-    shape — label, span, energy, vocal presence — for the Library's row
-    thumbnail, so the shape of a record is visible without opening it."""
-    import bisect
-    conn = get_conn()
-    try:
+_PAIR_SUMMARY: dict = {}            # the one library's: (path, state) -> summary
+
+
+def _pair_summary(conn) -> tuple[list, dict]:
+    """Every vocal-over-bed total, sorted, and per song and side (partners, best
+    total). Kept until the pairs themselves change: sorting a few hundred
+    thousand scores was nearly all of rebuilding the Library payload, and most
+    writes (a play logged, a star) move no pair."""
+    from database import models
+    key = (str(models.DB_PATH), models.candidates_state(conn))
+    hit = _PAIR_SUMMARY.get(key)
+    if hit is None:
         scores = sorted(r[0] for r in conn.execute(
             "SELECT score_total FROM mashup_candidates "
             "WHERE combo_type='vocal_over_instrumental' AND score_total IS NOT NULL"))
@@ -159,6 +161,23 @@ def _mash_summary_by_song() -> tuple[dict, dict]:
                     f"       MAX(score_total) AS best FROM mashup_candidates "
                     f"WHERE combo_type='vocal_over_instrumental' GROUP BY {side}_song_id"):
                 sides[(r["sid"], side)] = (r["n"], r["best"])
+        hit = (scores, sides)
+        _PAIR_SUMMARY.clear()
+        _PAIR_SUMMARY[key] = hit
+    return hit
+
+
+def _mash_summary_by_song() -> tuple[dict, dict]:
+    """Per song, what the library knows about it AS MASHUP MATERIAL, from the
+    whole of mashup_candidates (not the truncated ranked list): how many
+    distinct partners it has as the vocal and as the bed, its best pairing's
+    library percentile, and how much of it is sung. Plus each track's section
+    shape — label, span, energy, vocal presence — for the Library's row
+    thumbnail, so the shape of a record is visible without opening it."""
+    import bisect
+    conn = get_conn()
+    try:
+        scores, sides = _pair_summary(conn)
         sections = conn.execute(
             "SELECT song_id, start_sec, end_sec, label, energy, vocal_presence, "
             "       vocal_activity, section_class, provisional "

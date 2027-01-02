@@ -347,6 +347,7 @@ def place(vocal: Dict, bed: Dict, stretch: float = 1.0,
 
 _MIN_GAP = 2e-3          # > the 1e-3 slack `place` selects a landing's grid with
 _RATIO_FIT: Dict[tuple, Optional[float]] = {}
+_SUM, _MAX = np.add.reduce, np.maximum.reduce      # mean and max, unwrapped
 
 
 class _Bed:
@@ -412,6 +413,17 @@ def _vocal_side(section: Dict, phrases, cache: Dict) -> _Vocal:
     return v
 
 
+def _ratio_fit(v_bars, b_n, ratios) -> Optional[float]:
+    rkey = (v_bars, b_n, tuple(ratios))
+    try:
+        return _RATIO_FIT[rkey]
+    except KeyError:
+        if len(_RATIO_FIT) > 4096:
+            _RATIO_FIT.clear()
+        out = _RATIO_FIT[rkey] = phrase_ratio_fit(v_bars, b_n or None, ratios)
+        return out
+
+
 def place_cached(vocal: Dict, bed: Dict, stretch: float = 1.0,
                  phrases: Optional[Sequence[Dict]] = None, tol_ms: float = 25.0,
                  ratios: Sequence[float] = (0.125, 0.25, 0.5, 1.0, 2.0, 4.0),
@@ -428,13 +440,7 @@ def place_cached(vocal: Dict, bed: Dict, stretch: float = 1.0,
     if v.d_v is None or not b.n:
         return dict(v.empty)
     rate = max(float(stretch or 1.0), 1e-6)
-    rkey = (v.bars, b.n, tuple(ratios))
-    try:
-        pf = _RATIO_FIT[rkey]
-    except KeyError:
-        if len(_RATIO_FIT) > 4096:
-            _RATIO_FIT.clear()
-        pf = _RATIO_FIT[rkey] = phrase_ratio_fit(v.bars, b.n or None, ratios)
+    pf = _ratio_fit(v.bars, b.n, ratios)
 
     a0, v_span, b_arr, b_end = v.a0, v.span, b.arr, b.end
     min_span = MIN_OVERLAP_BARS * (v.bar or b.bar or 2.0) * 0.95
@@ -454,9 +460,13 @@ def place_cached(vocal: Dict, bed: Dict, stretch: float = 1.0,
         else:
             idx = bb.searchsorted(a)
             top = len(bb) - 1
-            errs = np.minimum(np.abs(a - bb[np.clip(idx - 1, 0, top)]),
-                              np.abs(a - bb[np.clip(idx, 0, top)]))
-            mean_ms, max_ms = float(errs.mean() * 1000.0), float(errs.max() * 1000.0)
+            # searchsorted is 0..top+1, so each index needs one bound only, and
+            # a mean is numpy's own sum over the count: place's numbers, without
+            # the wrappers that were a third of this function.
+            errs = np.minimum(np.abs(a - bb[np.maximum(idx - 1, 0)]),
+                              np.abs(a - bb[np.minimum(idx, top)]))
+            mean_ms = float(_SUM(errs) / len(errs) * 1000.0)
+            max_ms = float(_MAX(errs) * 1000.0)
             cand = (land, mean_ms, max_ms,
                     max_ms <= tol_ms and (pf is None or pf > 0))
         if best is None or (cand[3] and not best[3]):
@@ -616,7 +626,7 @@ def best_window(placement: Dict, vocal: Dict, bed: Dict, stretch: float,
     V = np.asarray(v_dbs, dtype=float)
     B = np.asarray(b_dbs, dtype=float) / rate
     tol = float(tol_ms) / 1000.0
-    v_bar = _bar_secs(v_dbs) or 2.0
+    v_bar = _bar_of(vocal, cache) or 2.0
     v_end = float(vocal.get("end_sec") or 0.0)
     # The vocal under the bed's end (the overlap stops there).
     v_end = min(v_end, d_v + (float(bed.get("end_sec") or 0.0) / rate - land_c))

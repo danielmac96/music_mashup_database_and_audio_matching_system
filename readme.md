@@ -2094,6 +2094,13 @@ browser sends.
 
 ---
 
+**The same answers, sooner** (2027-01-02, a 4-core VM, synthetic; every stored
+value identical): Score library on 80 tracks 12.1–13.0 → 9.8–10.8 and
+14.7–15.1 → 11.4–11.9 CPU s (two libraries, two runs each: placement without
+numpy's wrappers); re-blending 182,959 pairs after a retrain 36.5 → 24.1 CPU s;
+the Library's pair summary after a write that moves no pair, over 226,736
+pairs, 0.55 → 0.04 s (`tracks._pair_summary`).
+
 **The learning loop** (§5.8; synthetic, no Docker or audio):
 
 ```bash
@@ -2399,7 +2406,8 @@ Score library after upgrading.
     vocal × bed song pair); a **per-track** score is never pruned — a track's
     rows are all written at import, and only the next Score library trims
     them to the cap and the reserve. **`GET /api/tracks`** is kept and
-    gzipped now, but a rebuild after any write still costs ~3.7 s at 10,000
+    gzipped now, and its pair summary is kept until the pairs themselves change
+    (§8), but a rebuild after any write still cost ~3.7 s before that at 10,000
     tracks (pair events commit too, so a busy session rebuilds often), and
     **a part's first match** still builds a snapshot of every section.
 14. **Learning, what is left** (§5.8): the model only re-orders the rows the
